@@ -7,7 +7,6 @@ import {
   mockCoberturas,
   mockTarifas,
   mockGuias,
-  mockInvMov,
   mockDirecciones,
   mockComprasOc,
   mockRecepciones,
@@ -41,15 +40,31 @@ export interface EmisionGuiaData {
     peso_real_kg: number;
     peso_volumetrico_kg: number;
   }>;
-  items_inventario: Array<{
-    id_producto: number;
-    cantidad: number;
-    referencia_origen: string;
-  }>;
 }
+
+/**
+ * true si Prisma no pudo llegar a la base (servidor caído, URL mala). Solo en ese caso
+ * se usan los datos en memoria; cualquier otro error (FK, UNIQUE, datos) se propaga.
+ */
+function esErrorDeConexion(err: unknown): boolean {
+  if (err instanceof Prisma.PrismaClientInitializationError) return true;
+  const code = (err as { code?: string } | null)?.code;
+  return typeof code === 'string' && ['P1000', 'P1001', 'P1002', 'P1003', 'P1017'].includes(code);
+}
+
+const INCLUDE_GUIA_COMPLETA = {
+  ot: { include: { detalles: true } },
+  transportista: true,
+  servicio: true,
+  direccion: { include: { comuna: { include: { region: true } } } },
+  bultos: true,
+  eventos: { orderBy: { fecha_hora: 'asc' as const } },
+};
 
 export interface RecepcionItemData {
   id_producto: number;
+  /** Bodega de Inventario donde entran las unidades aptas de la línea */
+  id_bodega: number | null;
   cantidad_esperada: number;
   cantidad_recibida: number;
   cantidad_danada: number;
@@ -58,39 +73,101 @@ export interface RecepcionItemData {
 
 export interface RecepcionData {
   id_oc: number;
+  id_proveedor: number;
+  nro_guia_proveedor: string;
   id_empleado_receptor: number;
   estado: string;
   observacion?: string;
   detalles: RecepcionItemData[];
-  movimientos_entrada: Array<{
-    id_producto: number;
-    tipo: 'ENTRADA';
-    cantidad: number;
-  }>;
 }
+
+/** Empleados de prueba de RRHH, para trabajar sin base de datos */
+const EMPLEADOS_FALLBACK = [
+  { id_empleado: 301, nombre: 'Carlos Gómez', cargo: 'Operador de Bodega Central' },
+  { id_empleado: 302, nombre: 'Juan Tapia', cargo: 'Operador de Picking Zona Norte' },
+  { id_empleado: 303, nombre: 'Loreto Silva', cargo: 'Operadora de Bodega Packing' },
+  { id_empleado: 304, nombre: 'Esteban Paredes', cargo: 'Operador de Recepción y Despacho' },
+];
 
 export class LogisticaRepository {
   private fallbackOts = [...mockOts];
   private fallbackGuias = [...mockGuias];
-  private fallbackInvMov = [...mockInvMov];
+  private fallbackIncidencias: Array<{ id: number; guia_id: string; tipo: string; fecha_registro: Date; descripcion: string; evento_tracking_id: number; id_caso_postventa: number | null; resuelta: boolean }> = [];
   private fallbackCompras = [...mockComprasOc];
   private fallbackRecepciones = [...mockRecepciones];
+
+  // Caches en memoria para acelerar cotizaciones y navegación
+  private cacheTransportistas: any[] | null = null;
+  private cacheTransportistasExpira = 0;
+  private cacheComunas: any[] | null = null;
+  private cacheComunasExpira = 0;
+  private cacheCoberturas = new Map<string, { data: any; expira: number }>();
+  private cacheTarifas = new Map<string, { data: any; expira: number }>();
+  private cacheComunasOt = new Map<string, { comuna_id: number; comuna_nombre: string | null }>();
 
   getFallbackGuias() {
     return this.fallbackGuias;
   }
 
   /**
-   * Obtiene la lista de comunas registradas.
+   * Obtiene la lista de comunas registradas (con caché en memoria).
    */
   async getComunas() {
+    const ahora = Date.now();
+    if (this.cacheComunas && this.cacheComunasExpira > ahora) {
+      return this.cacheComunas;
+    }
     try {
-      return await prisma.log_comuna.findMany({
+      const resultado = await prisma.log_comuna.findMany({
         include: { region: true },
         orderBy: { nombre: 'asc' },
       });
+      this.cacheComunas = resultado;
+      this.cacheComunasExpira = ahora + 5 * 60 * 1000;
+      return resultado;
     } catch (err) {
       return mockComunas;
+    }
+  }
+
+  /**
+   * Obtiene de forma rápida y optimizada la comuna de destino de una OT para cotización,
+   * sin cargar detalles pesados de productos ni guías.
+   */
+  async getComunaIdDeOt(
+    otId: string
+  ): Promise<{ existe: boolean; comuna_id: number | null; comuna_nombre: string | null }> {
+    if (this.cacheComunasOt.has(otId)) {
+      const c = this.cacheComunasOt.get(otId)!;
+      return { existe: true, comuna_id: c.comuna_id, comuna_nombre: c.comuna_nombre };
+    }
+    try {
+      const ot = await prisma.log_ot_picking.findUnique({
+        where: { id: otId },
+        select: {
+          id: true,
+          direccion: {
+            select: {
+              comuna_id: true,
+              comuna: {
+                select: { nombre: true },
+              },
+            },
+          },
+        },
+      });
+      if (!ot) return { existe: false, comuna_id: null, comuna_nombre: null };
+      const comunaId = ot.direccion?.comuna_id ?? null;
+      const comunaNombre = ot.direccion?.comuna?.nombre ?? null;
+      if (comunaId) this.cacheComunasOt.set(otId, { comuna_id: comunaId, comuna_nombre: comunaNombre });
+      return { existe: true, comuna_id: comunaId, comuna_nombre: comunaNombre };
+    } catch (err) {
+      const fb = this.fallbackOts.find((o) => o.id === otId);
+      if (!fb) return { existe: false, comuna_id: null, comuna_nombre: null };
+      const comunaId = fb.direccion?.comuna_id ?? null;
+      const comunaNombre = fb.direccion?.comuna?.nombre ?? null;
+      if (comunaId) this.cacheComunasOt.set(otId, { comuna_id: comunaId, comuna_nombre: comunaNombre });
+      return { existe: true, comuna_id: comunaId, comuna_nombre: comunaNombre };
     }
   }
 
@@ -165,21 +242,31 @@ export class LogisticaRepository {
     }
   }
 
+
   /**
-   * Verifica si existe cobertura vigente para un servicio y comuna.
+   * Verifica si existe cobertura vigente para un servicio y comuna (con caché de alta velocidad).
    */
   async getCoberturaActiva(servicio_id: number, comuna_id: number) {
+    const key = `${servicio_id}_${comuna_id}`;
+    const ahora = Date.now();
+    const enCache = this.cacheCoberturas.get(key);
+    if (enCache && enCache.expira > ahora) {
+      return enCache.data;
+    }
+
     try {
-      const ahora = new Date();
-      return await prisma.log_cobertura.findFirst({
+      const fechaActual = new Date();
+      const resultado = await prisma.log_cobertura.findFirst({
         where: {
           servicio_id,
           comuna_id,
           vigente: true,
-          vigencia_desde: { lte: ahora },
-          vigencia_hasta: { gte: ahora },
+          vigencia_desde: { lte: fechaActual },
+          vigencia_hasta: { gte: fechaActual },
         },
       });
+      this.cacheCoberturas.set(key, { data: resultado, expira: ahora + 5 * 60 * 1000 });
+      return resultado;
     } catch (err) {
       const match = mockCoberturas.find(
         (c) => c.servicio_id === servicio_id && c.comuna_id === comuna_id
@@ -199,23 +286,32 @@ export class LogisticaRepository {
   }
 
   /**
-   * Obtiene la tarifa configurada para un servicio, comuna y rango de peso.
+   * Obtiene la tarifa configurada para un servicio, comuna y rango de peso (con caché de alta velocidad).
    */
   async getTarifa(servicio_id: number, comuna_id: number, peso_kg: number) {
+    const key = `${servicio_id}_${comuna_id}_${peso_kg}`;
+    const ahora = Date.now();
+    const enCache = this.cacheTarifas.get(key);
+    if (enCache && enCache.expira > ahora) {
+      return enCache.data;
+    }
+
     try {
-      const ahora = new Date();
-      return await prisma.log_tarifa.findFirst({
+      const fechaActual = new Date();
+      const resultado = await prisma.log_tarifa.findFirst({
         where: {
           servicio_id,
           comuna_id,
-          vigencia_desde: { lte: ahora },
-          vigencia_hasta: { gte: ahora },
+          vigencia_desde: { lte: fechaActual },
+          vigencia_hasta: { gte: fechaActual },
           peso_desde_kg: { lte: peso_kg },
         },
         orderBy: {
           peso_hasta_kg: 'desc',
         },
       });
+      this.cacheTarifas.set(key, { data: resultado, expira: ahora + 5 * 60 * 1000 });
+      return resultado;
     } catch (err) {
       const t = mockTarifas.find(
         (x) => x.servicio_id === servicio_id && x.comuna_id === comuna_id
@@ -225,9 +321,40 @@ export class LogisticaRepository {
   }
 
   /**
-   * Obtiene datos del transportista por ID.
+   * Obtiene todos los transportistas activos con sus servicios (cacheados en memoria).
+   */
+  async getTransportistasActivos() {
+    const ahora = Date.now();
+    if (this.cacheTransportistas && this.cacheTransportistasExpira > ahora) {
+      return this.cacheTransportistas;
+    }
+
+    try {
+      const resultado = await prisma.log_transportista.findMany({
+        where: { activo: true },
+        include: {
+          servicios: {
+            where: { activo: true },
+          },
+        },
+        orderBy: { nombre: 'asc' },
+      });
+      this.cacheTransportistas = resultado;
+      this.cacheTransportistasExpira = ahora + 5 * 60 * 1000;
+      return resultado;
+    } catch (err) {
+      return mockTransportistas.filter((t) => t.activo);
+    }
+  }
+
+  /**
+   * Obtiene datos del transportista por ID (utiliza el catálogo en memoria para evitar round-trips).
    */
   async getTransportistaById(id: number) {
+    const activos = await this.getTransportistasActivos();
+    const encontrado = activos.find((t: any) => t.id === id);
+    if (encontrado) return encontrado;
+
     try {
       return await prisma.log_transportista.findUnique({
         where: { id },
@@ -246,6 +373,14 @@ export class LogisticaRepository {
    * Obtiene datos del servicio por ID.
    */
   async getServicioById(id: number) {
+    const transportistas = await this.getTransportistasActivos();
+    for (const t of transportistas) {
+      const s = (t.servicios || []).find((srv: any) => srv.id === id);
+      if (s) {
+        return { ...s, transportista: t };
+      }
+    }
+
     try {
       return await prisma.log_servicio.findUnique({
         where: { id },
@@ -259,30 +394,90 @@ export class LogisticaRepository {
   }
 
   /**
-   * Obtiene todos los transportistas activos con sus servicios.
+   * Guía con su OT (y detalle), transportista, servicio, dirección, bultos y eventos.
    */
-  async getTransportistasActivos() {
+  async getGuiaById(id: string) {
     try {
-      return await prisma.log_transportista.findMany({
-        where: { activo: true },
-        include: {
-          servicios: {
-            where: { activo: true },
-          },
-        },
-        orderBy: { nombre: 'asc' },
+      return await prisma.log_guia_despacho.findUnique({ where: { id }, include: INCLUDE_GUIA_COMPLETA });
+    } catch (err) {
+      if (!esErrorDeConexion(err)) throw err;
+      return this.fallbackGuias.find((g) => g.id === id) || null;
+    }
+  }
+
+  /** Una derivación por evento fallido, incluso si se repite la petición HTTP. */
+  async derivarEntregaFallida(guiaId: string, eventoId: number, descripcion: string) {
+    try {
+      const existente = await prisma.log_incidencia.findUnique({ where: { evento_tracking_id: eventoId } });
+      if (existente) return existente;
+      return await prisma.log_incidencia.create({ data: {
+        guia_id: guiaId, evento_tracking_id: eventoId,
+        tipo: 'ENTREGA_FALLIDA', descripcion,
+      } });
+    } catch (err) {
+      if ((err as { code?: string }).code === 'P2002') {
+        const existente = await prisma.log_incidencia.findUnique({ where: { evento_tracking_id: eventoId } });
+        if (existente) return existente;
+      }
+      if (!esErrorDeConexion(err)) throw err;
+      let incidencia = this.fallbackIncidencias.find((item) => item.evento_tracking_id === eventoId);
+      if (!incidencia) {
+        incidencia = { id: this.fallbackIncidencias.length + 1, guia_id: guiaId,
+          tipo: 'ENTREGA_FALLIDA', fecha_registro: new Date(), descripcion,
+          evento_tracking_id: eventoId, id_caso_postventa: null, resuelta: false };
+        this.fallbackIncidencias.push(incidencia);
+      }
+      return incidencia;
+    }
+  }
+
+  async getIncidencia(id: number) {
+    try {
+      return await prisma.log_incidencia.findUnique({ where: { id } });
+    } catch (err) {
+      if (!esErrorDeConexion(err)) throw err;
+      return this.fallbackIncidencias.find((item) => item.id === id) ?? null;
+    }
+  }
+
+  async vincularCasoPostventa(id: number, casoId: number) {
+    try {
+      await prisma.log_incidencia.updateMany({
+        where: { id, id_caso_postventa: null }, data: { id_caso_postventa: casoId },
+      });
+      return await prisma.log_incidencia.findUnique({ where: { id } });
+    } catch (err) {
+      if (!esErrorDeConexion(err)) throw err;
+      const incidencia = this.fallbackIncidencias.find((item) => item.id === id);
+      if (incidencia && incidencia.id_caso_postventa === null) incidencia.id_caso_postventa = casoId;
+      return incidencia ?? null;
+    }
+  }
+
+  /**
+   * Guías ya emitidas para una OT (para impedir una segunda guía del mismo pedido).
+   */
+  async getGuiasPorOt(otId: string): Promise<Array<{ id: string; estado_actual: string }>> {
+    try {
+      return await prisma.log_guia_despacho.findMany({
+        where: { ot_id: otId },
+        select: { id: true, estado_actual: true },
+        orderBy: { fecha_emision: 'asc' },
       });
     } catch (err) {
-      return mockTransportistas.filter((t) => t.activo);
+      if (!esErrorDeConexion(err)) throw err;
+      return this.fallbackGuias
+        .filter((g) => g.ot_id === otId)
+        .map((g) => ({ id: g.id, estado_actual: g.estado_actual }));
     }
   }
 
   /**
    * Emite una nueva Guía de Despacho en una sola transacción Prisma atómica:
-   * 1. Inserta `log_guia_despacho`
+   * 1. Inserta `log_guia_despacho` (queda en 'Pendiente de stock')
    * 2. Inserta `log_bulto`
    * 3. Registra el evento inicial en `log_evento_tracking`
-   * 4. Registra los movimientos de salida en `inv_mov`
+   * El egreso de stock lo confirma Inventario por API después de esta transacción.
    */
   async emitirGuiaTransaccional(data: EmisionGuiaData) {
     try {
@@ -324,50 +519,20 @@ export class LogisticaRepository {
             guia_id: data.guia_id,
             estado: data.estado_inicial,
             usuario_responsable: data.usuario_responsable,
-            observacion: `Guía emitida exitosamente para OT ${data.ot_id} con tracking ${data.num_seguimiento}`,
+            observacion: `Guía creada para OT ${data.ot_id} con tracking ${data.num_seguimiento}. Esperando que Inventario confirme el egreso de stock.`,
           },
         });
-
-        // 4. Registrar movimientos de inventario de tipo 'SALIDA'
-        for (const item of data.items_inventario) {
-          await tx.inv_mov.create({
-            data: {
-              id_producto: item.id_producto,
-              tipo: 'SALIDA',
-              cantidad: item.cantidad,
-              referencia_origen: item.referencia_origen,
-            },
-          });
-        }
 
         // Retornar la guía con todas sus relaciones
         return tx.log_guia_despacho.findUnique({
           where: { id: data.guia_id },
-          include: {
-            ot: {
-              include: {
-                detalles: true,
-              },
-            },
-            transportista: true,
-            servicio: true,
-            direccion: {
-              include: {
-                comuna: {
-                  include: {
-                    region: true,
-                  },
-                },
-              },
-            },
-            bultos: true,
-            eventos: {
-              orderBy: { fecha_hora: 'asc' },
-            },
-          },
+          include: INCLUDE_GUIA_COMPLETA,
         });
       });
     } catch (err) {
+      // Solo sin base de datos se trabaja en memoria; un error de datos no debe ocultarse.
+      if (!esErrorDeConexion(err)) throw err;
+
       // Fallback transaccional en memoria
       const transportista = mockTransportistas.find((t) => t.id === data.transportista_id);
       const servicio = mockServicios.find((s) => s.id === data.servicio_id);
@@ -399,24 +564,12 @@ export class LogisticaRepository {
             estado: data.estado_inicial,
             fecha_hora: new Date().toISOString(),
             usuario_responsable: data.usuario_responsable,
-            observacion: `Guía emitida exitosamente para OT ${data.ot_id} con tracking ${data.num_seguimiento}`,
+            observacion: `Guía creada para OT ${data.ot_id} con tracking ${data.num_seguimiento}. Esperando que Inventario confirme el egreso de stock.`,
           },
         ],
       };
 
       this.fallbackGuias.unshift(nuevaGuia);
-
-      for (const item of data.items_inventario) {
-        this.fallbackInvMov.push({
-          id: Date.now(),
-          id_producto: item.id_producto,
-          tipo: 'SALIDA',
-          cantidad: item.cantidad,
-          referencia_origen: item.referencia_origen,
-          fecha: new Date().toISOString(),
-        });
-      }
-
       return nuevaGuia;
     }
   }
@@ -616,64 +769,72 @@ export class LogisticaRepository {
         orderBy: { id_oc: 'desc' },
       });
 
-      // Mapear con datos de productos para nombres y SKUs
-      const prods = await prisma.invProducto.findMany();
-      const prodMap = new Map<number, any>(prods.map((p) => [p.id_producto, p]));
-
-      return ocs.map((oc: any) => ({
-        ...oc,
-        detalles: (oc.detalles || []).map((d: any) => {
-          const prod = prodMap.get(d.id_producto);
-          return {
-            ...d,
-            sku: prod ? prod.sku : `LEGO-${d.id_producto}`,
-            nombre_producto: prod ? prod.nombre : `Set LEGO #${d.id_producto}`,
-            peso_unitario_kg: prod ? Number(prod.peso_unitario_kg || 2.0) : 2.0,
-          };
-        }),
-      }));
+      // SKU, nombre y peso de cada línea los completa el servicio desde Inventario
+      return ocs;
     } catch (err) {
+      if (!esErrorDeConexion(err)) throw err;
       return this.fallbackCompras;
     }
   }
 
   /**
-   * Obtiene una orden de compra específica por su ID.
+   * Obtiene una orden de compra específica por su ID (null si no existe).
    */
   async getCompraById(id_oc: number) {
     try {
-      const oc = await prisma.comprasOc.findUnique({
+      return await prisma.comprasOc.findUnique({
         where: { id_oc },
         include: { detalles: true },
       });
-      if (!oc) {
-        return this.fallbackCompras.find((c) => c.id_oc === id_oc) || null;
-      }
-      const prods = await prisma.invProducto.findMany();
-      const prodMap = new Map<number, any>(prods.map((p) => [p.id_producto, p]));
-      return {
-        ...oc,
-        detalles: (oc.detalles || []).map((d: any) => {
-          const prod = prodMap.get(d.id_producto);
-          return {
-            ...d,
-            sku: prod ? prod.sku : `LEGO-${d.id_producto}`,
-            nombre_producto: prod ? prod.nombre : `Set LEGO #${d.id_producto}`,
-            peso_unitario_kg: prod ? Number(prod.peso_unitario_kg || 2.0) : 2.0,
-          };
-        }),
-      };
     } catch (err) {
+      if (!esErrorDeConexion(err)) throw err;
       return this.fallbackCompras.find((c) => c.id_oc === id_oc) || null;
     }
   }
 
   /**
-   * Registra una recepción en muelle en una transacción atómica:
-   * 1. Inserta `log_recepcion`
-   * 2. Inserta `log_recepcion_detalle` con conteo de unidades recibidas vs dañadas
-   * 3. Inserta movimientos de tipo 'ENTRADA' en `inv_mov` solo por las unidades aptas
-   * 4. Actualiza el estado de la Orden de Compra
+   * Empleados (por ahora la tabla de prueba de RRHH) para elegir al receptor en muelle.
+   */
+  async getEmpleados() {
+    try {
+      return await prisma.rrhhEmpleado.findMany({ orderBy: { id_empleado: 'asc' } });
+    } catch (err) {
+      if (!esErrorDeConexion(err)) throw err;
+      return EMPLEADOS_FALLBACK;
+    }
+  }
+
+  async existeEmpleado(idEmpleado: number): Promise<boolean> {
+    try {
+      return (await prisma.rrhhEmpleado.count({ where: { id_empleado: idEmpleado } })) > 0;
+    } catch (err) {
+      if (!esErrorDeConexion(err)) throw err;
+      return EMPLEADOS_FALLBACK.some((e) => e.id_empleado === idEmpleado);
+    }
+  }
+
+  /** true si la guía del proveedor ya se registró para esa OC */
+  async existeRecepcion(idOc: number, nroGuiaProveedor: string): Promise<boolean> {
+    try {
+      const previa = await prisma.log_recepcion.findFirst({
+        where: { id_oc: idOc, nro_guia_proveedor: nroGuiaProveedor },
+        select: { id: true },
+      });
+      return previa !== null;
+    } catch (err) {
+      if (!esErrorDeConexion(err)) throw err;
+      return this.fallbackRecepciones.some(
+        (r: any) => r.id_oc === idOc && r.nro_guia_proveedor === nroGuiaProveedor
+      );
+    }
+  }
+
+  /**
+   * Registra el acta de recepción en muelle en una transacción atómica:
+   * 1. Inserta `log_recepcion` (con proveedor y guía del proveedor)
+   * 2. Inserta `log_recepcion_detalle` con conteo de unidades recibidas vs dañadas y bodega
+   * 3. Actualiza el estado de la Orden de Compra
+   * El ingreso de stock lo registra Inventario por API antes de esta transacción.
    */
   async registrarRecepcionTransaccional(data: RecepcionData) {
     try {
@@ -682,6 +843,8 @@ export class LogisticaRepository {
         const recepcionCreada = await tx.log_recepcion.create({
           data: {
             id_oc: data.id_oc,
+            id_proveedor: data.id_proveedor,
+            nro_guia_proveedor: data.nro_guia_proveedor,
             id_empleado_receptor: data.id_empleado_receptor,
             estado: data.estado,
             observacion: data.observacion || 'Recepción en muelle conforme',
@@ -694,6 +857,7 @@ export class LogisticaRepository {
             data: {
               recepcion_id: recepcionCreada.id,
               id_producto: det.id_producto,
+              id_bodega: det.id_bodega,
               cantidad_esperada: det.cantidad_esperada,
               cantidad_recibida: det.cantidad_recibida,
               cantidad_danada: det.cantidad_danada,
@@ -702,20 +866,7 @@ export class LogisticaRepository {
           });
         }
 
-        // 3. Registrar movimientos de entrada en inventario por las unidades aptas
-        for (const mov of data.movimientos_entrada) {
-          await tx.inv_mov.create({
-            data: {
-              id_producto: mov.id_producto,
-              tipo: 'ENTRADA',
-              cantidad: mov.cantidad,
-              referencia_origen: `RECEPCION #${recepcionCreada.id} / OC #${data.id_oc}`,
-              id_usuario: data.id_empleado_receptor,
-            },
-          });
-        }
-
-        // 4. Actualizar estado de la Orden de Compra
+        // 3. Actualizar estado de la Orden de Compra
         await tx.comprasOc.update({
           where: { id_oc: data.id_oc },
           data: {
@@ -730,10 +881,15 @@ export class LogisticaRepository {
         });
       });
     } catch (err) {
+      // Solo sin base de datos se trabaja en memoria; un error de datos (FK, UNIQUE) se propaga.
+      if (!esErrorDeConexion(err)) throw err;
+
       // Fallback en memoria si la BD no está disponible
       const nuevaRecepcion = {
         id: this.fallbackRecepciones.length + 1,
         id_oc: data.id_oc,
+        id_proveedor: data.id_proveedor,
+        nro_guia_proveedor: data.nro_guia_proveedor,
         id_empleado_receptor: data.id_empleado_receptor,
         nombre_empleado: 'P. Pérez (Operador Bodega)',
         fecha_recepcion: new Date().toISOString(),
@@ -752,18 +908,6 @@ export class LogisticaRepository {
       const oc = this.fallbackCompras.find((c) => c.id_oc === data.id_oc);
       if (oc) {
         oc.estado = data.estado === 'CONFORME' ? 'RECIBIDA' : 'PARCIAL';
-      }
-
-      // Registrar entradas en fallback inventario
-      for (const mov of data.movimientos_entrada) {
-        this.fallbackInvMov.push({
-          id: Date.now(),
-          id_producto: mov.id_producto,
-          tipo: 'ENTRADA',
-          cantidad: mov.cantidad,
-          referencia_origen: `RECEPCION #${nuevaRecepcion.id} / OC #${data.id_oc}`,
-          fecha: new Date().toISOString(),
-        });
       }
 
       return nuevaRecepcion;

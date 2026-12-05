@@ -1,6 +1,8 @@
 export type EstadoOT = 'PENDIENTE' | 'EN_PROCESO' | 'PARCIAL' | 'CERRADO';
 
 export type EstadoGuia =
+  | 'Pendiente de stock'
+  | 'Error de stock'
   | 'Preparado'
   | 'Despachado'
   | 'En tránsito'
@@ -50,7 +52,7 @@ export interface DetalleOT {
 
 export interface OTPicking {
   id: string;
-  id_pedido: string;
+  id_pedido: number;
   id_operador: number;
   nombre_operador: string;
   estado: EstadoOT;
@@ -72,6 +74,12 @@ export interface OTPicking {
     alto_cm: number;
     ancho_cm: number;
     peso_real_kg: number;
+  };
+  /** Si Inventario entregó peso y medidas de todos los productos (si no, el empaque es estimado) */
+  fichas_inventario?: {
+    completas: boolean;
+    faltantes: number[];
+    error?: string;
   };
 }
 
@@ -137,6 +145,19 @@ export interface GuiaDespacho {
   eventos?: EventoTracking[];
 }
 
+/** Respuesta de Inventario al egreso de stock de una guía */
+export interface ConfirmacionStock {
+  ok: boolean;
+  id_movimiento_egreso?: number;
+  id_movimiento_liberacion?: number | null;
+  error?: string;
+  tipo_error?: string;
+  reintentable?: boolean;
+}
+
+/** Guías que esperan que Inventario confirme el egreso (las asigna el sistema) */
+export const ESTADOS_STOCK = ['Pendiente de stock', 'Error de stock'];
+
 export interface CotizacionResponse {
   cubicacion: {
     bultos: Array<BultoInput & { peso_volumetrico_kg: number; peso_a_cobrar_kg: number }>;
@@ -155,14 +176,16 @@ export interface DetalleOrdenCompra {
   id: number;
   id_oc: number;
   id_producto: number;
-  sku?: string;
+  /** Desde el maestro de Inventario; null si Inventario no tiene el producto */
+  sku?: string | null;
   nombre_producto?: string;
   cantidad_esperada: number;
-  peso_unitario_kg?: number;
+  peso_unitario_kg?: number | null;
 }
 
 export interface OrdenCompra {
   id_oc: number;
+  id_proveedor?: number;
   proveedor: string;
   estado: string;
   fecha_emision?: string;
@@ -178,17 +201,44 @@ export interface LineaRecepcionInput {
   motivo_dano?: string | null;
 }
 
+export interface LineaRecepcionPayload extends LineaRecepcionInput {
+  /** Bodega de Inventario donde entran las unidades aptas */
+  id_bodega: number | null;
+}
+
 export interface RegistrarRecepcionPayload {
   id_oc: number;
-  id_empleado_receptor?: number;
+  id_empleado_receptor: number;
+  nro_guia_proveedor: string;
   observacion?: string;
-  lineas: LineaRecepcionInput[];
+  lineas: LineaRecepcionPayload[];
+}
+
+/** Resultado del ingreso de stock en Inventario para una recepción */
+export interface IngresoInventario {
+  registrado: boolean;
+  id_movimiento_ingreso?: number;
+  motivo?: string;
+}
+
+export interface Empleado {
+  id_empleado: number;
+  nombre: string;
+  cargo: string;
+}
+
+/** Bodega de Inventario */
+export interface Bodega {
+  id_bodega: number;
+  nombre_bodega: string;
+  ubicacion_fisica: string;
 }
 
 export interface DetalleRecepcion {
   id: number;
   recepcion_id: number;
   id_producto: number;
+  id_bodega?: number | null;
   cantidad_esperada: number;
   cantidad_recibida: number;
   cantidad_danada: number;
@@ -200,6 +250,8 @@ export interface DetalleRecepcion {
 export interface RecepcionRegistro {
   id: number;
   id_oc: number;
+  id_proveedor?: number | null;
+  nro_guia_proveedor?: string | null;
   id_empleado_receptor: number;
   nombre_empleado?: string;
   fecha_recepcion: string;
@@ -208,4 +260,6 @@ export interface RecepcionRegistro {
   proveedor?: string;
   detalles: DetalleRecepcion[];
 }
+
+export * from './auth';
 

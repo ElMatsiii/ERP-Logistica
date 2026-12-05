@@ -19,11 +19,17 @@ import {
   ShieldCheck,
   Send,
 } from 'lucide-react';
-import { GuiaDespacho, Transportista } from '../types';
+import { useAuth } from '../context/AuthContext';
+import { GuiaDespacho, Transportista, ESTADOS_STOCK } from '../types';
 import {
   fetchTracking,
   fetchTransportistas,
   registrarEventoTracking,
+  reintentarStockGuia,
+  prepararDerivacionPostventa,
+  type IncidenciaPostventa,
+  type PayloadPostventa,
+  invalidarCache,
 } from '../api/logisticaApi';
 import { StatusBadge } from './StatusBadge';
 
@@ -47,24 +53,66 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
   // Guía seleccionada para el Panel Lateral (Split View)
   const [guiaSeleccionada, setGuiaSeleccionada] = useState<GuiaDespacho | null>(null);
 
+  const { user } = useAuth();
+
   // Formulario de nuevo evento
   const [nuevoEstado, setNuevoEstado] = useState<string>('En tránsito');
   const [nuevaObservacion, setNuevaObservacion] = useState<string>('');
-  const [usuarioResponsable, setUsuarioResponsable] = useState<string>('M. Pizarro');
+  const [usuarioResponsable, setUsuarioResponsable] = useState<string>(user.nombre);
   const [guardandoEvento, setGuardandoEvento] = useState<boolean>(false);
   const [mensajeExitoEvento, setMensajeExitoEvento] = useState<string | null>(null);
+  const [incidenciaPostventa, setIncidenciaPostventa] = useState<IncidenciaPostventa | null>(null);
+  const [payloadPostventa, setPayloadPostventa] = useState<PayloadPostventa | null>(null);
+  const [preparandoDerivacion, setPreparandoDerivacion] = useState(false);
+  const [errorDerivacion, setErrorDerivacion] = useState<string | null>(null);
+
+  useEffect(() => {
+    setUsuarioResponsable(user.nombre);
+  }, [user]);
+
+  // Reintento de la confirmación de stock con Inventario
+  const [reintentandoStock, setReintentandoStock] = useState<boolean>(false);
+  const [mensajeStock, setMensajeStock] = useState<{ ok: boolean; texto: string } | null>(null);
+  const enEsperaStock = !!guiaSeleccionada && ESTADOS_STOCK.includes(guiaSeleccionada.estado_actual);
+  const ultimoEvento = guiaSeleccionada?.eventos?.[guiaSeleccionada.eventos.length - 1];
+
+  useEffect(() => {
+    setMensajeStock(null);
+    setIncidenciaPostventa(null);
+    setPayloadPostventa(null);
+    setErrorDerivacion(null);
+  }, [guiaSeleccionada?.id]);
+
+  const handlePrepararDerivacion = async () => {
+    if (!guiaSeleccionada) return;
+    try {
+      setPreparandoDerivacion(true);
+      setErrorDerivacion(null);
+      const derivacion = await prepararDerivacionPostventa(guiaSeleccionada.id);
+      setIncidenciaPostventa(derivacion.incidencia);
+      setPayloadPostventa(derivacion.payload);
+    } catch (err: any) {
+      setErrorDerivacion(err.message || 'No se pudo preparar la derivación');
+    } finally {
+      setPreparandoDerivacion(false);
+    }
+  };
 
   // Cargar datos de tracking
-  const cargarTracking = async () => {
+  const cargarTracking = async (forzar?: boolean | unknown) => {
+    const f = forzar === true;
     try {
       setCargando(true);
       setError(null);
-      const data = await fetchTracking({
-        busqueda,
-        transportista: filtroTransportista,
-        estado: filtroEstado,
-        fecha: filtroFecha,
-      });
+      const data = await fetchTracking(
+        {
+          busqueda,
+          transportista: filtroTransportista,
+          estado: filtroEstado,
+          fecha: filtroFecha,
+        },
+        f
+      );
       setGuias(data);
 
       // Si había una guía seleccionada, actualizarla con los datos frescos
@@ -107,6 +155,23 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
     }
   }, [initialSearch]);
 
+  // Vuelve a pedir a Inventario que confirme el egreso de la guía seleccionada
+  const handleReintentarStock = async () => {
+    if (!guiaSeleccionada) return;
+    try {
+      setReintentandoStock(true);
+      setMensajeStock(null);
+      const res = await reintentarStockGuia(guiaSeleccionada.id, usuarioResponsable);
+      setMensajeStock({ ok: res.inventario.ok, texto: res.mensaje });
+      setGuiaSeleccionada(res.guia);
+      setGuias((prev) => prev.map((item) => (item.id === res.guia.id ? res.guia : item)));
+    } catch (err: any) {
+      setMensajeStock({ ok: false, texto: err.message || 'Error al reintentar la confirmación de stock.' });
+    } finally {
+      setReintentandoStock(false);
+    }
+  };
+
   // Manejador para registrar nuevo evento append-only
   const handleRegistrarEvento = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -148,6 +213,10 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
     'Entrega Fallida',
   ];
 
+  // Para filtrar se suman los estados que asigna el sistema mientras Inventario confirma el egreso.
+  // No van en estadosOpciones porque no se registran a mano en la bitácora.
+  const estadosFiltro = ['Pendiente de stock', 'Error de stock', ...estadosOpciones];
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-8 animate-in fade-in duration-300">
       
@@ -155,8 +224,8 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
       <div className="mb-6 flex flex-col md:flex-row md:items-center md:justify-between pb-4 border-b border-slate-200 gap-4">
         <div>
           <div className="flex items-center space-x-2">
-            <span className="w-3 h-3 bg-blue-600 rounded-full inline-block"></span>
-            <span className="text-xs font-bold uppercase tracking-wider text-blue-600">
+            <span className="w-3 h-3 bg-[#e52521] rounded-full inline-block"></span>
+            <span className="text-xs font-bold uppercase tracking-wider text-[#e52521]">
               Monitoreo y Trazabilidad
             </span>
           </div>
@@ -166,7 +235,10 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
         </div>
 
         <button
-          onClick={cargarTracking}
+          onClick={() => {
+            invalidarCache('tracking');
+            cargarTracking(true);
+          }}
           disabled={cargando}
           className="inline-flex items-center space-x-2 px-3.5 py-2 text-xs font-semibold text-slate-600 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 shadow-sm transition-all"
         >
@@ -228,7 +300,7 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
               className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:ring-2 focus:ring-[#e52521] focus:outline-none transition-all"
             >
               <option value="">Todos los estados</option>
-              {estadosOpciones.map((st) => (
+              {estadosFiltro.map((st) => (
                 <option key={st} value={st}>
                   {st}
                 </option>
@@ -326,7 +398,7 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
                         </td>
                         <td className="py-3.5 px-4">
                           <span className="font-semibold text-slate-800 block">
-                            {g.ot?.id_pedido || 'Pedido'}
+                            {g.ot?.id_pedido ? `Pedido ${g.ot.id_pedido}` : 'Pedido'}
                           </span>
                           <span className="text-[10px] text-slate-400 font-mono">{g.ot_id}</span>
                         </td>
@@ -367,16 +439,19 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
           <div className="lg:col-span-5 bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden sticky top-6 animate-in fade-in slide-in-from-right-4">
             
             {/* Header del Panel Lateral */}
-            <div className="bg-slate-900 text-white p-5 flex items-start justify-between">
+            <div className="bg-slate-50 border-b border-slate-200 p-5 flex items-start justify-between">
               <div>
-                <span className="text-[10px] font-mono tracking-wider uppercase text-slate-400 block mb-0.5">
-                  Detalle del Envío
-                </span>
-                <h3 className="text-xl font-black tracking-tight font-mono text-[#ffcf00]">
+                <div className="flex items-center space-x-1.5 mb-1">
+                  <span className="w-2 h-2 rounded-full bg-[#e52521]"></span>
+                  <span className="text-[10px] font-bold font-mono tracking-wider uppercase text-[#e52521]">
+                    Detalle del Envío
+                  </span>
+                </div>
+                <h3 className="text-xl font-black tracking-tight font-mono text-slate-900">
                   {guiaSeleccionada.num_seguimiento}
                 </h3>
-                <p className="text-xs text-slate-300 mt-1">
-                  Guía: <strong>{guiaSeleccionada.id}</strong> | OT: <strong>{guiaSeleccionada.ot_id}</strong>
+                <p className="text-xs text-slate-500 mt-1">
+                  Guía: <strong className="text-slate-800 font-mono">{guiaSeleccionada.id}</strong> · OT: <strong className="text-slate-800 font-mono">{guiaSeleccionada.ot_id}</strong>
                 </p>
               </div>
 
@@ -384,7 +459,8 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
                 <StatusBadge status={guiaSeleccionada.estado_actual} type="guia" />
                 <button
                   onClick={() => setGuiaSeleccionada(null)}
-                  className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
+                  title="Cerrar detalle"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -435,6 +511,29 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
                   </p>
                 </div>
               </div>
+
+              {guiaSeleccionada.estado_actual === 'Entrega Fallida' && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs space-y-2">
+                  <p className="font-bold text-red-900">Incidencia de entrega fallida</p>
+                  <p className="text-red-800">Prepara el registro para vincularlo con un caso de Postventa.</p>
+                  <button type="button" onClick={handlePrepararDerivacion} disabled={preparandoDerivacion}
+                    className="px-3 py-2 rounded-lg bg-red-700 text-white font-bold disabled:opacity-60">
+                    {preparandoDerivacion ? 'Preparando...' : 'Preparar derivación'}
+                  </button>
+                  {incidenciaPostventa && <p className="text-red-900">Incidencia #{incidenciaPostventa.id} registrada. Caso de Postventa: {incidenciaPostventa.id_caso_postventa ?? 'pendiente de vincular'}.</p>}
+                  {payloadPostventa && (
+                    <details className="text-red-900">
+                      <summary className="cursor-pointer font-semibold">Ver JSON acordado con Postventa</summary>
+                      <pre className="mt-2 max-h-56 overflow-auto rounded-lg bg-white p-2 text-[11px] whitespace-pre-wrap">{JSON.stringify(payloadPostventa, null, 2)}</pre>
+                      <button type="button" className="mt-2 rounded-lg border border-red-300 bg-white px-3 py-1.5 font-semibold"
+                        onClick={() => navigator.clipboard.writeText(JSON.stringify(payloadPostventa, null, 2))}>
+                        Copiar JSON
+                      </button>
+                    </details>
+                  )}
+                  {errorDerivacion && <p className="text-red-900">{errorDerivacion}</p>}
+                </div>
+              )}
 
               {/* LÍNEA DE TIEMPO VERTICAL (log_evento_tracking) */}
               <div>
@@ -497,8 +596,48 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
               </div>
 
               {/* ========================================================
+                  CONFIRMACIÓN DE STOCK PENDIENTE CON INVENTARIO
+                 ======================================================== */}
+              {enEsperaStock && (
+                <div className="pt-4 border-t border-slate-200">
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs space-y-2">
+                    <div className="flex items-start space-x-2">
+                      <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-bold">Inventario aún no confirma el egreso de stock</p>
+                        <p className="text-amber-800 mt-0.5">
+                          {ultimoEvento?.observacion ||
+                            'La guía espera la confirmación de Inventario.'}
+                        </p>
+                        <p className="text-amber-800 mt-1">
+                          Hasta que Inventario confirme no se registran eventos de transporte. Reintentar es seguro: Inventario no descuenta dos veces la misma guía.
+                        </p>
+                      </div>
+                    </div>
+
+                    {mensajeStock && (
+                      <p className={`font-semibold ${mensajeStock.ok ? 'text-emerald-700' : 'text-red-700'}`}>
+                        {mensajeStock.texto}
+                      </p>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={handleReintentarStock}
+                      disabled={reintentandoStock}
+                      className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs font-bold transition-all"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${reintentandoStock ? 'animate-spin' : ''}`} />
+                      <span>{reintentandoStock ? 'Consultando a Inventario...' : 'Reintentar confirmación de stock'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* ========================================================
                   FORMULARIO DE ACTUALIZACIÓN DE EVENTOS (APPEND-ONLY)
                  ======================================================== */}
+              {!enEsperaStock && (
               <div className="pt-4 border-t border-slate-200">
                 <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-3 flex items-center space-x-1.5">
                   <PlusCircle className="w-3.5 h-3.5 text-blue-600" />
@@ -551,7 +690,7 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
                     <button
                       type="submit"
                       disabled={guardandoEvento}
-                      className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-all shadow-sm"
+                      className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-[#e52521] hover:bg-red-700 text-white text-xs font-bold transition-all shadow-sm disabled:bg-slate-300 disabled:text-slate-500"
                     >
                       {guardandoEvento ? (
                         <>
@@ -560,7 +699,7 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
                         </>
                       ) : (
                         <>
-                          <Send className="w-3.5 h-3.5 text-[#ffcf00]" />
+                          <Send className="w-3.5 h-3.5 text-white" />
                           <span>Registrar evento</span>
                         </>
                       )}
@@ -568,6 +707,7 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
                   </div>
                 </form>
               </div>
+              )}
 
             </div>
           </div>

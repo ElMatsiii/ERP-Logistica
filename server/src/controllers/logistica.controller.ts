@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { LogisticaService, ValidationError } from '../services/logistica.service.js';
+import { obtenerClienteInventario } from '../integrations/inventario/index.js';
 
 export class LogisticaController {
   private service: LogisticaService;
@@ -57,7 +58,11 @@ export class LogisticaController {
 
   emitirGuia = async (req: Request, res: Response) => {
     try {
-      const resultado = await this.service.emitirGuia(req.body);
+      const payload = {
+        ...req.body,
+        usuario_responsable: req.body?.usuario_responsable || req.usuario?.nombre,
+      };
+      const resultado = await this.service.emitirGuia(payload);
       res.status(201).json(resultado);
     } catch (error: any) {
       if (error instanceof ValidationError) {
@@ -65,6 +70,24 @@ export class LogisticaController {
       }
       console.error('Error al emitir guía de despacho:', error);
       res.status(500).json({ error: 'Error transaccional al emitir guía', detalle: error.message });
+    }
+  };
+
+  /** Reintenta que Inventario confirme el egreso de una guía en 'Pendiente de stock' o 'Error de stock' */
+  reintentarStockGuia = async (req: Request, res: Response) => {
+    try {
+      const usuarioResp = req.body?.usuario_responsable || req.usuario?.nombre;
+      const resultado = await this.service.reintentarConfirmacionStock(
+        String(req.params.id),
+        usuarioResp
+      );
+      res.json(resultado);
+    } catch (error: any) {
+      if (error instanceof ValidationError) {
+        return res.status(error.statusCode).json({ error: error.message });
+      }
+      console.error(`Error al reintentar stock de la guía ${req.params.id}:`, error);
+      res.status(500).json({ error: 'Error al reintentar la confirmación de stock', detalle: error.message });
     }
   };
 
@@ -88,10 +111,11 @@ export class LogisticaController {
     try {
       const id_guia = String(req.params.id_guia);
       const { estado, usuario_responsable, observacion } = req.body;
+      const usuarioFinal = usuario_responsable || req.usuario?.nombre || 'M. Pizarro';
       const resultado = await this.service.registrarEventoTracking(
         id_guia,
         estado,
-        usuario_responsable,
+        usuarioFinal,
         observacion
       );
       res.status(201).json({
@@ -104,6 +128,26 @@ export class LogisticaController {
       }
       console.error(`Error al registrar evento para guía ${req.params.id_guia}:`, error);
       res.status(500).json({ error: 'Error al registrar evento de tracking', detalle: error.message });
+    }
+  };
+
+  derivarEntregaFallida = async (req: Request, res: Response) => {
+    try {
+      const derivacion = await this.service.derivarEntregaFallida(String(req.params.id_guia));
+      res.json(derivacion);
+    } catch (error: any) {
+      if (error instanceof ValidationError) return res.status(error.statusCode).json({ error: error.message });
+      res.status(500).json({ error: 'Error al derivar la entrega fallida' });
+    }
+  };
+
+  vincularCasoPostventa = async (req: Request, res: Response) => {
+    try {
+      const incidencia = await this.service.vincularCasoPostventa(Number(req.params.id), req.body?.id_caso_postventa);
+      res.json({ incidencia });
+    } catch (error: any) {
+      if (error instanceof ValidationError) return res.status(error.statusCode).json({ error: error.message });
+      res.status(500).json({ error: 'Error al vincular el caso de Postventa' });
     }
   };
 
@@ -133,7 +177,11 @@ export class LogisticaController {
 
   registrarRecepcion = async (req: Request, res: Response) => {
     try {
-      const resultado = await this.service.registrarRecepcion(req.body);
+      const payload = {
+        ...req.body,
+        id_empleado_receptor: req.body?.id_empleado_receptor || req.usuario?.id_empleado,
+      };
+      const resultado = await this.service.registrarRecepcion(payload);
       res.status(201).json(resultado);
     } catch (error: any) {
       if (error instanceof ValidationError) {
@@ -152,5 +200,33 @@ export class LogisticaController {
       console.error('Error al obtener historial de recepciones:', error);
       res.status(500).json({ error: 'Error al consultar historial de recepciones', detalle: error.message });
     }
+  };
+
+  getEmpleados = async (_req: Request, res: Response) => {
+    try {
+      res.json(await this.service.getEmpleados());
+    } catch (error: any) {
+      console.error('Error al obtener empleados:', error);
+      res.status(500).json({ error: 'Error al consultar empleados', detalle: error.message });
+    }
+  };
+
+  /** Bodegas de Inventario (503 si Inventario no responde) */
+  getBodegas = async (_req: Request, res: Response) => {
+    try {
+      res.json(await this.service.getBodegas());
+    } catch (error: any) {
+      if (error instanceof ValidationError) {
+        return res.status(error.statusCode).json({ error: error.message });
+      }
+      console.error('Error al obtener bodegas:', error);
+      res.status(500).json({ error: 'Error al consultar bodegas', detalle: error.message });
+    }
+  };
+
+  /** Modo del cliente de Inventario (real o simulado) y si responde. 503 si no responde. */
+  getEstadoInventario = async (_req: Request, res: Response) => {
+    const estado = await obtenerClienteInventario().verificarConexion();
+    res.status(estado.ok ? 200 : 503).json(estado);
   };
 }
