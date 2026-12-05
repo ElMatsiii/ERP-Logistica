@@ -44,12 +44,12 @@ app.get('/api/health', async (req, res) => {
   });
 });
 
-// Montaje de rutas de logística
-app.use('/api/logistica', createLogisticaRouter());
-
-// Rutas de integración dedicadas para el módulo de Ecommerce / Ventas
+// Rutas de consulta (solo lectura) expuestas para el módulo de Ecommerce / Ventas
 app.use('/api/logistica/ventas', createVentasIntegrationRouter());
 app.use('/api/ventas-integration', createVentasIntegrationRouter());
+
+// Montaje de rutas de logística
+app.use('/api/logistica', createLogisticaRouter());
 
 // Manejador 404
 app.use((req, res) => {

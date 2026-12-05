@@ -688,6 +688,49 @@ export class LogisticaRepository {
   }
 
   /**
+   * Busca la guía de despacho más reciente por id_pedido (ej. "10294" o "PED-10294"),
+   * número de seguimiento (ej. "CHX-774091-CL"), ID de guía (ej. "GD-52301") u OT.
+   * Consulta exclusivamente tablas propias del esquema `logistica`.
+   */
+  async buscarGuiaPorCriterio(criterio: string) {
+    const q = criterio.trim();
+    if (!q) return null;
+
+    const matchPedido = /^(?:PED-)?(\d+)$/i.exec(q);
+    const pedidoId = matchPedido ? Number(matchPedido[1]) : null;
+
+    try {
+      const orClauses: Prisma.log_guia_despachoWhereInput[] = [
+        { num_seguimiento: { equals: q, mode: 'insensitive' } },
+        { id: { equals: q, mode: 'insensitive' } },
+        { ot_id: { equals: q, mode: 'insensitive' } },
+      ];
+      if (pedidoId !== null && Number.isInteger(pedidoId) && pedidoId > 0) {
+        orClauses.push({ ot: { id_pedido: pedidoId } });
+      }
+
+      return await prisma.log_guia_despacho.findFirst({
+        where: { OR: orClauses },
+        include: INCLUDE_GUIA_COMPLETA,
+        orderBy: { fecha_emision: 'desc' },
+      });
+    } catch (err) {
+      if (!esErrorDeConexion(err)) throw err;
+
+      const qLower = q.toLowerCase();
+      return (
+        this.fallbackGuias.find(
+          (g) =>
+            g.num_seguimiento.toLowerCase() === qLower ||
+            g.id.toLowerCase() === qLower ||
+            g.ot_id.toLowerCase() === qLower ||
+            (pedidoId !== null && g.ot && Number(g.ot.id_pedido) === pedidoId)
+        ) || null
+      );
+    }
+  }
+
+  /**
    * Agrega un nuevo evento a la bitácora de seguimiento (append-only)
    * y actualiza el campo denormalizado `estado_actual` en la guía.
    */

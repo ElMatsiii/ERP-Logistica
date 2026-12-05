@@ -183,4 +183,8 @@ entre servicios siguen pendientes de acuerdo entre equipos.
 | `GET` | `/api/logistica/empleados` | Empleados (RRHH) para elegir al receptor |
 | `GET` | `/api/logistica/bodegas` | Bodegas de Inventario donde ingresa la mercadería |
 | `GET` | `/api/logistica/integraciones/inventario` | Modo del cliente de Inventario (real o simulado) y si responde |
+| `GET` | `/api/logistica/ventas/comunas` | Catálogo de comunas y regiones (consulta de solo lectura para Ventas) |
+| `GET` | `/api/logistica/ventas/cobertura` | Cobertura vigente y servicios por comuna (`?comuna=...`, solo lectura para Ventas) |
+| `POST` | `/api/logistica/ventas/cotizar-envio` | Cotización de opciones de envío y tarifas para checkout de Ventas (solo lectura) |
+| `GET` | `/api/logistica/ventas/tracking/:criterio` | Seguimiento de envío por `id_pedido` o `num_seguimiento` (solo lectura para Ventas) |
 | `GET` | `/api/health` | Estado del servicio y conexión a BD |

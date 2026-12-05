@@ -1,5 +1,8 @@
 import { Request, Response } from 'express';
-import { VentasIntegrationService } from '../services/ventasIntegration.service.js';
+import {
+  VentasIntegrationService,
+  VentasIntegrationError,
+} from '../services/ventasIntegration.service.js';
 
 export class VentasIntegrationController {
   private service: VentasIntegrationService;
@@ -9,19 +12,38 @@ export class VentasIntegrationController {
   }
 
   /**
-   * GET /api/logistica/ventas/pedidos-pendientes
-   * Lista los pedidos pagados en ecommerce_ventas listos para despacho.
+   * GET /api/logistica/ventas/comunas
+   * Lista las comunas registradas en Logística junto a su región.
    */
-  getPedidosPendientes = async (_req: Request, res: Response) => {
+  getComunas = async (_req: Request, res: Response) => {
     try {
-      const pedidos = await this.service.getPedidosPendientes();
-      res.json({
-        total: pedidos.length,
-        pedidos,
+      const comunas = await this.service.getComunas();
+      return res.json({
+        total: comunas.length,
+        comunas,
       });
     } catch (error) {
-      console.error('[VentasIntegrationController] getPedidosPendientes:', error);
-      res.status(500).json({ error: (error as Error).message });
+      console.error('[VentasIntegrationController] getComunas:', error);
+      return res.status(500).json({ error: (error as Error).message });
+    }
+  };
+
+  /**
+   * GET /api/logistica/ventas/cobertura?comuna=La%20Serena
+   * Verifica si Logística tiene cobertura vigente en una comuna y qué couriers la atienden.
+   */
+  consultarCobertura = async (req: Request, res: Response) => {
+    try {
+      const comunaParam = req.query.comuna;
+      const comuna = typeof comunaParam === 'string' ? comunaParam : '';
+      const resultado = await this.service.consultarCobertura(comuna);
+      return res.json(resultado);
+    } catch (error) {
+      if (error instanceof VentasIntegrationError) {
+        return res.status(error.statusCode).json({ error: error.message });
+      }
+      console.error('[VentasIntegrationController] consultarCobertura:', error);
+      return res.status(500).json({ error: (error as Error).message });
     }
   };
 
@@ -31,69 +53,33 @@ export class VentasIntegrationController {
    */
   cotizarEnvio = async (req: Request, res: Response) => {
     try {
-      const { comuna_destino, peso_kg, productos } = req.body;
+      const { comuna_destino, peso_kg, productos } = req.body || {};
       const resultado = await this.service.cotizarOpcionesEnvio({
         comuna_destino,
         peso_kg,
         productos,
       });
-      res.json(resultado);
+      return res.json(resultado);
     } catch (error) {
-      console.error('[VentasIntegrationController] cotizarEnvio:', error);
-      res.status(400).json({ error: (error as Error).message });
-    }
-  };
-
-  /**
-   * POST /api/logistica/ventas/solicitar-despacho
-   * Recibe datos de entrega e información del pedido, genera la guía y retorna tracking + precio.
-   */
-  solicitarDespacho = async (req: Request, res: Response) => {
-    try {
-      const {
-        id_pedido,
-        cliente_nombre,
-        cliente_rut,
-        direccion_entrega,
-        comuna_entrega,
-        ciudad_entrega,
-        telefono_contacto,
-        transportista_preferido,
-        productos,
-      } = req.body;
-
-      if (!id_pedido) {
-        return res.status(400).json({ error: 'El id_pedido es obligatorio.' });
+      if (error instanceof VentasIntegrationError) {
+        return res.status(error.statusCode).json({ error: error.message });
       }
-
-      const recibo = await this.service.solicitarDespacho({
-        id_pedido,
-        cliente_nombre,
-        cliente_rut,
-        direccion_entrega,
-        comuna_entrega,
-        ciudad_entrega,
-        telefono_contacto,
-        transportista_preferido,
-        productos: productos || [],
-      });
-
-      return res.status(201).json(recibo);
-    } catch (error) {
-      console.error('[VentasIntegrationController] solicitarDespacho:', error);
-      return res.status(400).json({ error: (error as Error).message });
+      console.error('[VentasIntegrationController] cotizarEnvio:', error);
+      return res.status(500).json({ error: (error as Error).message });
     }
   };
 
   /**
    * GET /api/logistica/ventas/tracking/:criterio
-   * Consulta el tracking actual de un pedido por id_pedido o num_seguimiento.
+   * Consulta el tracking actual de un pedido por id_pedido, num_seguimiento, guia_id u ot_id.
    */
   consultarTracking = async (req: Request, res: Response) => {
     try {
       const criterioParam = req.params.criterio;
       if (!criterioParam) {
-        return res.status(400).json({ error: 'Debe especificar un criterio de búsqueda (id_pedido o num_seguimiento).' });
+        return res
+          .status(400)
+          .json({ error: 'Debe especificar un criterio de búsqueda (id_pedido o num_seguimiento).' });
       }
 
       const criterio = Array.isArray(criterioParam) ? criterioParam[0] : criterioParam;
@@ -104,6 +90,9 @@ export class VentasIntegrationController {
 
       return res.json(tracking);
     } catch (error) {
+      if (error instanceof VentasIntegrationError) {
+        return res.status(error.statusCode).json({ error: error.message });
+      }
       console.error('[VentasIntegrationController] consultarTracking:', error);
       return res.status(500).json({ error: (error as Error).message });
     }
