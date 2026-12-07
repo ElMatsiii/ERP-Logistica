@@ -253,11 +253,11 @@ export interface RecepcionRegistro {
   id_proveedor?: number | null;
   nro_guia_proveedor?: string | null;
   id_empleado_receptor: number;
-  nombre_empleado?: string;
+  nombre_empleado?: string | null;
   fecha_recepcion: string;
   estado: string;
   observacion?: string;
-  proveedor?: string;
+  proveedor?: string | null;
   detalles: DetalleRecepcion[];
 }
 
