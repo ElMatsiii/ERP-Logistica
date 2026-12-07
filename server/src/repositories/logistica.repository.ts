@@ -80,13 +80,79 @@ export interface RecepcionData {
   detalles: RecepcionItemData[];
 }
 
-/** Empleados de prueba de RRHH, para trabajar sin base de datos */
+/** Empleados de RRHH para trabajar sin base de datos (mismos ids que rrhh.empleado) */
 const EMPLEADOS_FALLBACK = [
-  { id_empleado: 301, nombre: 'Carlos Gómez', cargo: 'Operador de Bodega Central' },
-  { id_empleado: 302, nombre: 'Juan Tapia', cargo: 'Operador de Picking Zona Norte' },
-  { id_empleado: 303, nombre: 'Loreto Silva', cargo: 'Operadora de Bodega Packing' },
-  { id_empleado: 304, nombre: 'Esteban Paredes', cargo: 'Operador de Recepción y Despacho' },
+  { id_empleado: 5, nombre: 'Constanza Vergara', cargo: 'Jefe(a) de Logística y Transporte' },
 ];
+
+/**
+ * Estados de compras.compras_oc en que la OC admite recepciones. Es la misma regla que
+ * aplica Inventario en POST /movimientos/recepcion: otra OC responde 409.
+ */
+export const ESTADOS_OC_RECEPCIONABLES = ['EMITIDA', 'CON_PROBLEMAS'] as const;
+
+/** OC de Compras con sus líneas, en la forma que usan el servicio y el cliente */
+export interface OrdenCompraCompras {
+  id_oc: number;
+  id_proveedor: number;
+  proveedor: string | null;
+  estado: string;
+  fecha_emision: Date | null;
+  fecha_entrega_esperada: Date | null;
+  detalles: Array<{ id: number; id_oc: number; id_producto: number; cantidad_esperada: number }>;
+}
+
+/*
+ * Maestros de otros módulos: rrhh.empleado (RRHH) y compras.compras_oc (Compras).
+ * Logística solo los lee: siempre SELECT con Prisma.sql y valores como parámetros.
+ * Nunca se escribe en esos esquemas (el estado de la OC lo mantiene Compras).
+ */
+
+/** OC con proveedor y líneas; una línea por producto (si Compras lo repite, se suman) */
+const SQL_OC_COMPRAS = Prisma.sql`
+  SELECT oc.id_oc,
+         oc.id_proveedor,
+         pr.razon_social::text AS proveedor,
+         oc.estado::text AS estado,
+         oc.fecha_emision,
+         oc.fecha_entrega_esperada::timestamp AS fecha_entrega_esperada,
+         COALESCE(det.detalles, '[]'::json) AS detalles
+  FROM compras.compras_oc oc
+  LEFT JOIN compras.compras_proveedor pr ON pr.id_proveedor = oc.id_proveedor
+  LEFT JOIN LATERAL (
+    SELECT json_agg(
+             json_build_object(
+               'id', l.id_detalle,
+               'id_oc', oc.id_oc,
+               'id_producto', l.id_producto,
+               'cantidad_esperada', l.cantidad
+             ) ORDER BY l.id_producto
+           ) AS detalles
+    FROM (
+      SELECT min(d.id_detalle) AS id_detalle, d.id_producto, sum(d.cantidad)::int AS cantidad
+      FROM compras.compras_detalle d
+      WHERE d.id_oc = oc.id_oc AND d.id_producto IS NOT NULL
+      GROUP BY d.id_producto
+    ) l
+  ) det ON true`;
+
+/** true si el empleado tiene un rol LOG_* en RRHH */
+const SQL_TIENE_ROL_LOGISTICA = Prisma.sql`EXISTS (
+    SELECT 1 FROM rrhh.empleado_rol er
+    JOIN rrhh.rol r ON r.id_rol = er.id_rol
+    WHERE er.id_empleado = e.id_empleado AND left(upper(r.nombre::text), 4) = 'LOG_'
+  )`;
+
+/** Cargo del contrato activo más reciente (contrato -> contrato_cargo -> cargo) */
+const SQL_CARGO_RRHH = Prisma.sql`(
+    SELECT c.nombre::text
+    FROM rrhh.contrato ct
+    JOIN rrhh.contrato_cargo cc ON cc.id_contrato = ct.id_contrato
+    JOIN rrhh.cargo c ON c.id_cargo = cc.id_cargo
+    WHERE ct.id_empleado = e.id_empleado AND lower(ct.estado::text) = 'activo'
+    ORDER BY ct.fecha_inicio DESC
+    LIMIT 1
+  )`;
 
 export class LogisticaRepository {
   private fallbackOts = [...mockOts];
@@ -730,19 +796,16 @@ export class LogisticaRepository {
   }
 
   /**
-   * Obtiene la lista de órdenes de compra pendientes o en proceso de recepción en muelle.
+   * OC de Compras que admiten recepción en muelle (EMITIDA o CON_PROBLEMAS), más recientes primero.
+   * SKU, nombre y peso de cada línea los completa el servicio desde Inventario.
    */
-  async getComprasPendientes() {
+  async getComprasPendientes(): Promise<OrdenCompraCompras[]> {
     try {
-      const ocs = await prisma.comprasOc.findMany({
-        include: {
-          detalles: true,
-        },
-        orderBy: { id_oc: 'desc' },
-      });
-
-      // SKU, nombre y peso de cada línea los completa el servicio desde Inventario
-      return ocs;
+      const estados = [...ESTADOS_OC_RECEPCIONABLES];
+      return await prisma.$queryRaw<OrdenCompraCompras[]>(Prisma.sql`
+        ${SQL_OC_COMPRAS}
+        WHERE oc.estado::text IN (${Prisma.join(estados)})
+        ORDER BY oc.id_oc DESC`);
     } catch (err) {
       if (!esErrorDeConexion(err)) throw err;
       return this.fallbackCompras;
@@ -750,14 +813,14 @@ export class LogisticaRepository {
   }
 
   /**
-   * Obtiene una orden de compra específica por su ID (null si no existe).
+   * Una OC de Compras por su ID, en cualquier estado (null si no existe).
    */
-  async getCompraById(id_oc: number) {
+  async getCompraById(id_oc: number): Promise<OrdenCompraCompras | null> {
     try {
-      return await prisma.comprasOc.findUnique({
-        where: { id_oc },
-        include: { detalles: true },
-      });
+      const filas = await prisma.$queryRaw<OrdenCompraCompras[]>(Prisma.sql`
+        ${SQL_OC_COMPRAS}
+        WHERE oc.id_oc = ${id_oc}`);
+      return filas[0] ?? null;
     } catch (err) {
       if (!esErrorDeConexion(err)) throw err;
       return this.fallbackCompras.find((c) => c.id_oc === id_oc) || null;
@@ -765,20 +828,37 @@ export class LogisticaRepository {
   }
 
   /**
-   * Empleados (por ahora la tabla de prueba de RRHH) para elegir al receptor en muelle.
+   * Empleados activos de RRHH (rrhh.empleado) para elegir al receptor en muelle.
+   * Primero los de Logística (rol LOG_* o cargo de Logística), después el resto.
    */
-  async getEmpleados() {
+  async getEmpleados(): Promise<Array<{ id_empleado: number; nombre: string; cargo: string }>> {
     try {
-      return await prisma.rrhhEmpleado.findMany({ orderBy: { id_empleado: 'asc' } });
+      return await prisma.$queryRaw<Array<{ id_empleado: number; nombre: string; cargo: string }>>(Prisma.sql`
+        SELECT id_empleado, nombre, COALESCE(cargo, 'Sin cargo vigente') AS cargo
+        FROM (
+          SELECT e.id_empleado,
+                 trim(e.nombre::text || ' ' || COALESCE(e.apellido::text, '')) AS nombre,
+                 ${SQL_CARGO_RRHH} AS cargo,
+                 ${SQL_TIENE_ROL_LOGISTICA} AS rol_logistica
+          FROM rrhh.empleado e
+          WHERE lower(e.estado::text) = 'activo'
+        ) emp
+        ORDER BY (rol_logistica OR COALESCE(cargo, '') ILIKE '%log_stica%') DESC, id_empleado`);
     } catch (err) {
       if (!esErrorDeConexion(err)) throw err;
       return EMPLEADOS_FALLBACK;
     }
   }
 
+  /** true si el empleado existe en rrhh.empleado y está activo */
   async existeEmpleado(idEmpleado: number): Promise<boolean> {
     try {
-      return (await prisma.rrhhEmpleado.count({ where: { id_empleado: idEmpleado } })) > 0;
+      const filas = await prisma.$queryRaw<Array<{ existe: boolean }>>(Prisma.sql`
+        SELECT EXISTS (
+          SELECT 1 FROM rrhh.empleado e
+          WHERE e.id_empleado = ${idEmpleado} AND lower(e.estado::text) = 'activo'
+        ) AS existe`);
+      return filas[0]?.existe === true;
     } catch (err) {
       if (!esErrorDeConexion(err)) throw err;
       return EMPLEADOS_FALLBACK.some((e) => e.id_empleado === idEmpleado);
@@ -805,8 +885,8 @@ export class LogisticaRepository {
    * Registra el acta de recepción en muelle en una transacción atómica:
    * 1. Inserta `log_recepcion` (con proveedor y guía del proveedor)
    * 2. Inserta `log_recepcion_detalle` con conteo de unidades recibidas vs dañadas y bodega
-   * 3. Actualiza el estado de la Orden de Compra
    * El ingreso de stock lo registra Inventario por API antes de esta transacción.
+   * El estado de la OC no se toca: compras.compras_oc es de Compras.
    */
   async registrarRecepcionTransaccional(data: RecepcionData) {
     try {
@@ -838,14 +918,6 @@ export class LogisticaRepository {
           });
         }
 
-        // 3. Actualizar estado de la Orden de Compra
-        await tx.comprasOc.update({
-          where: { id_oc: data.id_oc },
-          data: {
-            estado: data.estado === 'CONFORME' ? 'RECIBIDA' : 'PARCIAL',
-          },
-        });
-
         // Retornar la recepción con sus líneas
         return tx.log_recepcion.findUnique({
           where: { id: recepcionCreada.id },
@@ -863,7 +935,7 @@ export class LogisticaRepository {
         id_proveedor: data.id_proveedor,
         nro_guia_proveedor: data.nro_guia_proveedor,
         id_empleado_receptor: data.id_empleado_receptor,
-        nombre_empleado: 'P. Pérez (Operador Bodega)',
+        nombre_empleado: EMPLEADOS_FALLBACK.find((e) => e.id_empleado === data.id_empleado_receptor)?.nombre,
         fecha_recepcion: new Date().toISOString(),
         estado: data.estado,
         observacion: data.observacion || 'Recepción en muelle registrada en fallback',
@@ -876,12 +948,6 @@ export class LogisticaRepository {
 
       this.fallbackRecepciones.unshift(nuevaRecepcion);
 
-      // Actualizar estado en fallback compras
-      const oc = this.fallbackCompras.find((c) => c.id_oc === data.id_oc);
-      if (oc) {
-        oc.estado = data.estado === 'CONFORME' ? 'RECIBIDA' : 'PARCIAL';
-      }
-
       return nuevaRecepcion;
     }
   }
@@ -890,8 +956,9 @@ export class LogisticaRepository {
    * Consulta el historial de recepciones realizadas en muelle.
    */
   async getHistorialRecepciones() {
+    let recepciones;
     try {
-      return await prisma.log_recepcion.findMany({
+      recepciones = await prisma.log_recepcion.findMany({
         include: {
           detalles: true,
         },
@@ -900,5 +967,44 @@ export class LogisticaRepository {
     } catch (err) {
       return this.fallbackRecepciones;
     }
+    const nombres = await this.getNombresMaestros(
+      recepciones.map((r) => r.id_empleado_receptor),
+      recepciones.map((r) => r.id_proveedor).filter((id): id is number => id !== null)
+    );
+    return recepciones.map((r) => ({
+      ...r,
+      nombre_empleado: nombres.empleados.get(r.id_empleado_receptor) ?? null,
+      proveedor: r.id_proveedor !== null ? nombres.proveedores.get(r.id_proveedor) ?? null : null,
+    }));
+  }
+
+  /**
+   * Nombres de empleados (rrhh.empleado) y proveedores (compras.compras_proveedor) para mostrar.
+   * Si el maestro no está disponible se devuelven vacíos: el historial se muestra igual, sin nombres.
+   */
+  private async getNombresMaestros(idsEmpleado: number[], idsProveedor: number[]) {
+    const empleados = new Map<number, string>();
+    const proveedores = new Map<number, string>();
+    const unicosEmp = [...new Set(idsEmpleado)];
+    const unicosProv = [...new Set(idsProveedor)];
+    try {
+      if (unicosEmp.length > 0) {
+        const filas = await prisma.$queryRaw<Array<{ id: number; nombre: string }>>(Prisma.sql`
+          SELECT e.id_empleado AS id, trim(e.nombre::text || ' ' || COALESCE(e.apellido::text, '')) AS nombre
+          FROM rrhh.empleado e
+          WHERE e.id_empleado IN (${Prisma.join(unicosEmp)})`);
+        filas.forEach((f) => empleados.set(f.id, f.nombre));
+      }
+      if (unicosProv.length > 0) {
+        const filas = await prisma.$queryRaw<Array<{ id: number; nombre: string }>>(Prisma.sql`
+          SELECT p.id_proveedor AS id, p.razon_social::text AS nombre
+          FROM compras.compras_proveedor p
+          WHERE p.id_proveedor IN (${Prisma.join(unicosProv)})`);
+        filas.forEach((f) => proveedores.set(f.id, f.nombre));
+      }
+    } catch (err) {
+      console.warn('[WARN] No se pudieron leer nombres de RRHH o Compras:', (err as Error).message);
+    }
+    return { empleados, proveedores };
   }
 }

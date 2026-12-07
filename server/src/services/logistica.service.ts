@@ -3,6 +3,7 @@ import {
   FiltrosTracking,
   EmisionGuiaData,
   RecepcionData,
+  ESTADOS_OC_RECEPCIONABLES,
 } from '../repositories/logistica.repository.js';
 import {
   cubicarBultos,
@@ -813,9 +814,27 @@ export class LogisticaService {
     if (!Number.isInteger(idProveedor) || idProveedor <= 0) {
       throw new ValidationError(`La orden de compra #${input.id_oc} no tiene un proveedor asociado.`, 422);
     }
+    // Mismas reglas que aplica Inventario: así el usuario ve el motivo antes de llamar a su API
+    const estadoOc = String((oc as { estado?: string }).estado ?? '');
+    if (!(ESTADOS_OC_RECEPCIONABLES as readonly string[]).includes(estadoOc)) {
+      throw new ValidationError(
+        `La orden de compra #${input.id_oc} está ${estadoOc || 'sin estado'} en Compras y no admite recepciones (solo ${ESTADOS_OC_RECEPCIONABLES.join(' o ')}).`,
+        409
+      );
+    }
+    const productosOc = new Set(
+      ((oc as { detalles?: Array<{ id_producto: number }> }).detalles ?? []).map((d) => Number(d.id_producto))
+    );
+    const fueraDeOc = input.lineas.find((l) => !productosOc.has(Number(l.id_producto)));
+    if (fueraDeOc) {
+      throw new ValidationError(
+        `El producto ${fueraDeOc.id_producto} no pertenece a la orden de compra #${input.id_oc}.`,
+        409
+      );
+    }
 
     if (!(await this.repository.existeEmpleado(idReceptor))) {
-      throw new ValidationError(`El empleado receptor ${idReceptor} no existe en RRHH.`, 422);
+      throw new ValidationError(`El empleado receptor ${idReceptor} no existe o no está activo en RRHH.`, 422);
     }
 
     // Validación 6: Evaluar cantidades con la lógica pura de dominio

@@ -15,8 +15,13 @@ function crearRepositorio() {
   const repo = {
     actas,
     fallarGuardado: null as Error | null,
+    // OC como las devuelve compras.compras_oc (estado y productos los valida también Inventario)
+    ocs: new Map<number, any>([
+      [8001, { id_oc: 8001, id_proveedor: 4, proveedor: 'LEGO System A/S', estado: 'EMITIDA', detalles: [{ id_producto: 75192 }, { id_producto: 75288 }] }],
+      [8002, { id_oc: 8002, id_proveedor: 4, proveedor: 'LEGO System A/S', estado: 'COMPLETADA', detalles: [{ id_producto: 75192 }] }],
+    ]),
     async getCompraById(id: number) {
-      return id === 8001 ? { id_oc: 8001, id_proveedor: 4, proveedor: 'LEGO System A/S', estado: 'PENDIENTE' } : null;
+      return repo.ocs.get(id) ?? null;
     },
     async existeEmpleado(id: number) {
       return [301, 304].includes(id);
@@ -145,6 +150,26 @@ describe('Recepción en muelle con Inventario (Fase 4)', () => {
 
   it('rechaza un receptor que no existe en RRHH', async () => {
     await esperarError(servicio().registrarRecepcion({ ...SOLICITUD(), id_empleado_receptor: 999 }), 422, /no existe/);
+    assert.equal(inventario.enviados.length, 0);
+  });
+
+  it('rechaza una OC que no existe en Compras', async () => {
+    await esperarError(servicio().registrarRecepcion({ ...SOLICITUD(), id_oc: 9999 }), 404, /no existe/);
+    assert.equal(inventario.enviados.length, 0);
+  });
+
+  it('rechaza una OC de Compras que no está EMITIDA ni CON_PROBLEMAS (como Inventario)', async () => {
+    const solicitud = { ...SOLICITUD(), id_oc: 8002 };
+    solicitud.lineas = [solicitud.lineas[0]];
+    await esperarError(servicio().registrarRecepcion(solicitud), 409, /COMPLETADA en Compras/);
+    assert.equal(inventario.enviados.length, 0);
+    assert.equal(repo.actas.length, 0);
+  });
+
+  it('rechaza un producto que no pertenece a la OC', async () => {
+    const solicitud = SOLICITUD();
+    solicitud.lineas[1].id_producto = 12345;
+    await esperarError(servicio().registrarRecepcion(solicitud), 409, /12345 no pertenece/);
     assert.equal(inventario.enviados.length, 0);
   });
 
