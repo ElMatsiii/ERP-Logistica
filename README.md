@@ -142,6 +142,15 @@ Logística consulta y confirma stock en la API REST de Inventario (`server/src/i
 
 ## Endpoints de la API REST (`/api/logistica`)
 
+### Maestros de RRHH y Compras
+
+Operador de la OT, receptor en muelle, OC y proveedor usan los maestros reales, no tablas de prueba:
+
+- **Empleados:** `rrhh.empleado`. Inventario tiene FK de `inv_movimiento.id_empleado` hacia esa tabla: un id que no exista allí recibe 400 al despachar o recibir.
+- **Órdenes de compra:** `compras.compras_oc` y `compras.compras_detalle`. Solo se reciben OC `EMITIDA` o `CON_PROBLEMAS`, con productos de la OC (la misma regla que aplica Inventario).
+
+Logística solo lee esos esquemas (`SELECT` con `Prisma.sql`) y nunca escribe en ellos: el estado de la OC lo mantiene Compras. `db/ddl/004_maestros_rrhh_compras.sql` crea las FK `NOT VALID` hacia esos maestros y asigna las OT abiertas a un empleado de Logística en RRHH. Para aplicarlo en una base existente: `npm run db:ddl` y `npm run db:generate`. Las tablas `test_log_rrhh_*` y `test_log_compras_*` quedan en la BD, pero el código ya no las usa.
+
 ### Preparación de integración con Postventa
 
 Una guía con estado `Entrega Fallida` puede generar una incidencia local mediante
@@ -177,10 +186,10 @@ entre servicios siguen pendientes de acuerdo entre equipos.
 | `POST` | `/api/logistica/guias/:id/reintentar-stock` | Reintenta la confirmación de stock de una guía en `Pendiente de stock` o `Error de stock` |
 | `GET` | `/api/logistica/tracking` | Consulta con filtros (`busqueda`, `estado`, `transportista`, `fecha`) |
 | `POST` | `/api/logistica/tracking/:id_guia/evento` | Inserción en bitácora append-only y actualización de estado |
-| `GET` | `/api/logistica/compras-pendientes` | Órdenes de compra para recepción en muelle |
+| `GET` | `/api/logistica/compras-pendientes` | OC de Compras que admiten recepción en muelle (`EMITIDA` o `CON_PROBLEMAS`) |
 | `POST` | `/api/logistica/recepciones` | Registro de recepción en muelle e ingreso de las unidades aptas en Inventario |
 | `GET` | `/api/logistica/recepciones` | Historial de actas de recepción |
-| `GET` | `/api/logistica/empleados` | Empleados (RRHH) para elegir al receptor |
+| `GET` | `/api/logistica/empleados` | Empleados activos de `rrhh.empleado` para elegir al receptor (primero los de Logística) |
 | `GET` | `/api/logistica/bodegas` | Bodegas de Inventario donde ingresa la mercadería |
 | `GET` | `/api/logistica/integraciones/inventario` | Modo del cliente de Inventario (real o simulado) y si responde |
 | `GET` | `/api/health` | Estado del servicio y conexión a BD |

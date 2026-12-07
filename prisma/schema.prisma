@@ -137,9 +137,8 @@ model log_direccion {
 model log_ot_picking {
   id              String                  @id // ej: "OT-4091"
   id_pedido       Int                     // id del pedido de e-Commerce (ej: 10294)
-  id_operador     Int
+  id_operador     Int                     // rrhh.empleado (FK en db/ddl/004, fuera de Prisma)
   nombre_operador String
-  operador        RrhhEmpleado            @relation(fields: [id_operador], references: [id_empleado])
   estado          EstadoOT
   fecha_creacion  DateTime                @default(now())
 
@@ -288,16 +287,15 @@ model log_incidencia {
 
 model log_recepcion {
   id                   Int                     @id @default(autoincrement())
-  id_oc                Int
+  id_oc                Int                     // compras.compras_oc (FK en db/ddl/004, fuera de Prisma)
   // Opcionales hasta que el formulario de recepción los envíe (Inventario los exige).
   id_proveedor         Int?
   nro_guia_proveedor   String?
-  id_empleado_receptor Int
+  id_empleado_receptor Int                     // rrhh.empleado (FK en db/ddl/004, fuera de Prisma)
   fecha_recepcion      DateTime                @default(now())
   estado               String
   observacion          String?
 
-  receptor             RrhhEmpleado            @relation(fields: [id_empleado_receptor], references: [id_empleado])
   detalles             log_recepcion_detalle[]
 
   // Una OC puede llegar en varias entregas, pero cada guía del proveedor se registra una vez.
@@ -377,65 +375,6 @@ model InvProducto {
   @@schema("logistica")
 }
 
-model RrhhEmpleado {
-  id_empleado Int           @id @default(autoincrement())
-  nombre      String
-  cargo       String
-
-  usuarios    RrhhUsuario[]
-  ots         log_ot_picking[]
-  recepciones log_recepcion[]
-
-  @@map("test_log_rrhh_empleado")
-  @@schema("logistica")
-}
-
-model RrhhRol {
-  id_rol   Int           @id @default(autoincrement())
-  nombre   String        @unique
-
-  usuarios RrhhUsuario[]
-
-  @@map("test_log_rrhh_rol")
-  @@schema("logistica")
-}
-
-model RrhhUsuario {
-  id_usuario    Int          @id @default(autoincrement())
-  id_empleado   Int
-  id_rol        Int
-  username      String       @unique
-  password_hash String
-  activo        Boolean      @default(true)
-
-  empleado      RrhhEmpleado @relation(fields: [id_empleado], references: [id_empleado], onDelete: Cascade)
-  rol           RrhhRol      @relation(fields: [id_rol], references: [id_rol], onDelete: Cascade)
-
-  @@map("test_log_rrhh_usuario")
-  @@schema("logistica")
-}
-
-model ComprasOc {
-  id_oc        Int                @id @default(autoincrement())
-  id_proveedor Int
-  proveedor    String
-  fecha        DateTime           @default(now())
-  estado       String
-
-  detalles     ComprasOcDetalle[]
-
-  @@map("test_log_compras_oc")
-  @@schema("logistica")
-}
-
-model ComprasOcDetalle {
-  id                Int       @id @default(autoincrement())
-  id_oc             Int
-  id_producto       Int
-  cantidad_esperada Int
-
-  oc                ComprasOc @relation(fields: [id_oc], references: [id_oc], onDelete: Cascade)
-
-  @@map("test_log_compras_oc_detalle")
-  @@schema("logistica")
-}
+// Empleados (rrhh.empleado) y órdenes de compra (compras.compras_oc) no se modelan aquí:
+// son de RRHH y Compras, y Logística solo los lee con SQL (ver logistica.repository.ts).
+// Las tablas test_log_rrhh_* y test_log_compras_* quedan en la BD pero el código ya no las usa.

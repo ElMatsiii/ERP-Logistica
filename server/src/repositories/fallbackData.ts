@@ -132,8 +132,8 @@ export const mockOts: any[] = [
   {
     id: 'OT-4091',
     id_pedido: 10294,
-    id_operador: 301,
-    nombre_operador: 'Carlos Gómez (Bodega Central)',
+    id_operador: 5,
+    nombre_operador: 'Constanza Vergara',
     estado: 'CERRADO',
     cliente_id: 1001,
     cliente_nombre: 'Martín Almeyda',
@@ -148,8 +148,8 @@ export const mockOts: any[] = [
   {
     id: 'OT-4092',
     id_pedido: 10295,
-    id_operador: 302,
-    nombre_operador: 'Juan Tapia (Picking Zona Norte)',
+    id_operador: 5,
+    nombre_operador: 'Constanza Vergara',
     estado: 'CERRADO',
     cliente_id: 1002,
     cliente_nombre: 'Constanza Valenzuela',
@@ -165,8 +165,8 @@ export const mockOts: any[] = [
   {
     id: 'OT-4093',
     id_pedido: 10296,
-    id_operador: 301,
-    nombre_operador: 'Carlos Gómez (Bodega Central)',
+    id_operador: 5,
+    nombre_operador: 'Constanza Vergara',
     estado: 'CERRADO',
     cliente_id: 1003,
     cliente_nombre: 'Felipe Quiroz',
@@ -181,8 +181,8 @@ export const mockOts: any[] = [
   {
     id: 'OT-4094',
     id_pedido: 10297,
-    id_operador: 303,
-    nombre_operador: 'Loreto Silva (Bodega Packing)',
+    id_operador: 5,
+    nombre_operador: 'Constanza Vergara',
     estado: 'CERRADO',
     cliente_id: 1005,
     cliente_nombre: 'Rodrigo Saavedra',
@@ -197,8 +197,8 @@ export const mockOts: any[] = [
   {
     id: 'OT-4097',
     id_pedido: 10300,
-    id_operador: 301,
-    nombre_operador: 'Carlos Gómez (Bodega Central)',
+    id_operador: 5,
+    nombre_operador: 'Constanza Vergara',
     estado: 'PENDIENTE',
     cliente_id: 1004,
     cliente_nombre: 'Bárbara Henríquez',
@@ -213,8 +213,8 @@ export const mockOts: any[] = [
   {
     id: 'OT-4098',
     id_pedido: 10301,
-    id_operador: 302,
-    nombre_operador: 'Juan Tapia (Picking Zona Norte)',
+    id_operador: 5,
+    nombre_operador: 'Constanza Vergara',
     estado: 'PARCIAL',
     cliente_id: 1006,
     cliente_nombre: 'Camila Montecinos',
@@ -229,8 +229,8 @@ export const mockOts: any[] = [
   {
     id: 'OT-4101',
     id_pedido: 10304,
-    id_operador: 301,
-    nombre_operador: 'Carlos Gómez (Bodega Central)',
+    id_operador: 5,
+    nombre_operador: 'Constanza Vergara',
     estado: 'CERRADO',
     cliente_id: 1011,
     cliente_nombre: 'Gastón Araya (Comuna Sin Cobertura)',
@@ -349,52 +349,67 @@ export const mockInvMov: any[] = [
   { id: 2, id_producto: 12, tipo: 'SALIDA', cantidad: 1, referencia_origen: 'GD-52302 / OT-4092', fecha: new Date().toISOString() },
 ];
 
+// Copia de OC reales de Compras (compras.compras_oc) que admiten recepción, para trabajar sin BD.
+// SKU, nombre y peso los completa el servicio desde Inventario.
 export const mockComprasOc: any[] = [
   {
-    id_oc: 8001,
+    id_oc: 11,
     id_proveedor: 4,
-    proveedor: 'LEGO System A/S (Billund, Dinamarca)',
+    proveedor: 'Comercial Ladrillos de Colores SpA',
     estado: 'EMITIDA',
-    fecha_emision: '2026-11-01T10:00:00Z',
-    fecha_entrega_esperada: '2026-11-15T00:00:00Z',
+    fecha_emision: '2026-10-20T15:00:00Z',
+    fecha_entrega_esperada: '2026-10-30T00:00:00Z',
     detalles: [
-      { id: 1, id_oc: 8001, id_producto: 11, sku: '75419-1', nombre_producto: 'Death Star', cantidad_esperada: 10, peso_unitario_kg: 10.13 },
-      { id: 2, id_oc: 8001, id_producto: 12, sku: '75313-1', nombre_producto: 'AT-AT', cantidad_esperada: 15, peso_unitario_kg: 7.66 },
+      { id: 19, id_oc: 11, id_producto: 17, sku: '75309-1', nombre_producto: 'Republic Gunship', cantidad_esperada: 3 },
+      { id: 20, id_oc: 11, id_producto: 37, sku: '76215-1', nombre_producto: 'Black Panther', cantidad_esperada: 6 },
     ],
   },
   {
-    id_oc: 8002,
-    id_proveedor: 3,
-    proveedor: 'LEGO Distribution LATAM (México)',
+    id_oc: 8,
+    id_proveedor: 6,
+    proveedor: 'Importaciones Galaxia Ltda.',
     estado: 'EMITIDA',
-    fecha_emision: '2026-11-03T11:30:00Z',
-    fecha_entrega_esperada: '2026-11-16T00:00:00Z',
+    fecha_emision: '2026-10-08T19:00:00Z',
+    fecha_entrega_esperada: '2026-11-10T00:00:00Z',
     detalles: [
-      { id: 3, id_oc: 8002, id_producto: 112, sku: '10294-1', nombre_producto: 'Titanic', cantidad_esperada: 8, peso_unitario_kg: 10.2 },
-      { id: 4, id_oc: 8002, id_producto: 32, sku: '76210-1', nombre_producto: 'Hulkbuster', cantidad_esperada: 12, peso_unitario_kg: 4.65 },
+      { id: 15, id_oc: 8, id_producto: 32, sku: '76210-1', nombre_producto: 'Hulkbuster', cantidad_esperada: 4 },
+      { id: 16, id_oc: 8, id_producto: 34, sku: '76262-1', nombre_producto: "Captain America's Shield", cantidad_esperada: 5 },
     ],
   },
   {
-    id_oc: 8004,
-    id_proveedor: 2,
-    proveedor: 'Importadora Bricks Chile SpA',
-    estado: 'EMITIDA',
-    fecha_emision: '2026-11-05T09:00:00Z',
-    fecha_entrega_esperada: '2026-11-18T00:00:00Z',
-    detalles: [
-      { id: 5, id_oc: 8004, id_producto: 42, sku: '71741-1', nombre_producto: 'NINJAGO City Gardens', cantidad_esperada: 14, peso_unitario_kg: 6.48 },
-      { id: 6, id_oc: 8004, id_producto: 74, sku: '42143-1', nombre_producto: 'Ferrari Daytona SP3', cantidad_esperada: 6, peso_unitario_kg: 4.36 },
-    ],
-  },
-  {
-    id_oc: 8005,
+    id_oc: 6,
     id_proveedor: 5,
-    proveedor: 'Distribuidora Juguetes del Norte',
+    proveedor: 'Toy Logistics Chile SpA',
     estado: 'EMITIDA',
-    fecha_emision: '2026-11-08T14:15:00Z',
-    fecha_entrega_esperada: '2026-11-20T00:00:00Z',
+    fecha_emision: '2026-09-28T18:00:00Z',
+    fecha_entrega_esperada: '2026-11-05T00:00:00Z',
     detalles: [
-      { id: 7, id_oc: 8005, id_producto: 119, sku: '10305-1', nombre_producto: "Lion Knights' Castle", cantidad_esperada: 10, peso_unitario_kg: 5.17 },
+      { id: 11, id_oc: 6, id_producto: 3, sku: '60470-1', nombre_producto: 'Explorer Train', cantidad_esperada: 6 },
+      { id: 12, id_oc: 6, id_producto: 9, sku: '60336-1', nombre_producto: 'Freight Train', cantidad_esperada: 6 },
+    ],
+  },
+  {
+    id_oc: 4,
+    id_proveedor: 4,
+    proveedor: 'Comercial Ladrillos de Colores SpA',
+    estado: 'EMITIDA',
+    fecha_emision: '2026-09-17T15:00:00Z',
+    fecha_entrega_esperada: '2026-10-10T00:00:00Z',
+    detalles: [
+      { id: 7, id_oc: 4, id_producto: 31, sku: '76269-1', nombre_producto: 'Avengers Tower', cantidad_esperada: 3 },
+      { id: 8, id_oc: 4, id_producto: 33, sku: '76178-1', nombre_producto: 'Daily Bugle', cantidad_esperada: 4 },
+    ],
+  },
+  {
+    id_oc: 3,
+    id_proveedor: 3,
+    proveedor: 'Juguetes Mayoristas del Norte S.A.',
+    estado: 'CON_PROBLEMAS',
+    fecha_emision: '2026-09-10T18:00:00Z',
+    fecha_entrega_esperada: '2026-09-22T00:00:00Z',
+    detalles: [
+      { id: 5, id_oc: 3, id_producto: 21, sku: '42639-1', nombre_producto: "Andrea's Modern Mansion", cantidad_esperada: 5 },
+      { id: 6, id_oc: 3, id_producto: 23, sku: '41732-1', nombre_producto: 'Downtown Flower and Design Stores', cantidad_esperada: 6 },
     ],
   },
 ];
@@ -402,16 +417,17 @@ export const mockComprasOc: any[] = [
 export const mockRecepciones: any[] = [
   {
     id: 1,
-    id_oc: 8003,
-    id_empleado_receptor: 304,
-    nombre_empleado: 'Esteban Paredes (Operador de Recepción)',
+    id_oc: 2,
+    id_proveedor: 2,
+    nro_guia_proveedor: 'GP-2-1',
+    id_empleado_receptor: 5,
+    nombre_empleado: 'Constanza Vergara',
     fecha_recepcion: new Date(Date.now() - 3600000 * 24 * 5).toISOString(),
     estado: 'CONFORME',
     observacion: 'Descarga completa en Muelle 1 sin cajas dañadas.',
-    proveedor: 'LEGO System A/S (Billund, Dinamarca)',
+    proveedor: 'Importadora Brick Andes Ltda.',
     detalles: [
-      { id: 1, recepcion_id: 1, id_producto: 112, sku: '10294-1', nombre_producto: 'Titanic', cantidad_esperada: 8, cantidad_recibida: 8, cantidad_danada: 0, motivo_dano: null },
+      { id: 1, recepcion_id: 1, id_producto: 18, sku: '75290-1', nombre_producto: 'Mos Eisley Cantina', cantidad_esperada: 4, cantidad_recibida: 4, cantidad_danada: 0, motivo_dano: null },
     ],
   },
 ];
-

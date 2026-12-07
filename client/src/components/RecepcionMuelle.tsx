@@ -889,7 +889,7 @@ export const RecepcionMuelle: React.FC = () => {
                         OC-{rec.id_oc}
                       </td>
                       <td className="py-3 px-4 text-slate-700">
-                        {rec.proveedor || 'LEGO Group Dinamarca'}
+                        {rec.proveedor || (rec.id_proveedor ? `Proveedor #${rec.id_proveedor}` : '—')}
                       </td>
                       <td className="py-3 px-4 font-mono text-slate-600">
                         {rec.nro_guia_proveedor || '—'}
@@ -898,7 +898,7 @@ export const RecepcionMuelle: React.FC = () => {
                         {new Date(rec.fecha_recepcion).toLocaleString()}
                       </td>
                       <td className="py-3 px-4 text-slate-700">
-                        {rec.nombre_empleado || 'P. Pérez (Operador Bodega)'}
+                        {rec.nombre_empleado || `Empleado #${rec.id_empleado_receptor}`}
                       </td>
                       <td className="py-3 px-4">
                         <span className={`inline-block px-2 py-0.5 rounded font-bold uppercase text-[10px] ${
