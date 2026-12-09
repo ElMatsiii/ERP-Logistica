@@ -151,7 +151,7 @@ describe('HTTP · AUTH_MODO=jwt', () => {
       assert.equal(status, 200);
       assert.equal(body.usuario.id_empleado, E.DESPACHO);
       assert.equal(body.usuario.rol, 'OPERADOR_DESPACHO');
-      assert.equal(body.usuario.username, 'cgomez@lesgo.test');
+      assert.equal(body.usuario.username, 'msazo@lesgo.test');
       assert.doesNotMatch(JSON.stringify(body), /password/);
     });
 
@@ -207,13 +207,13 @@ describe('HTTP · AUTH_MODO=jwt', () => {
 
   describe('POST /api/auth/login no existe en modo jwt (el login lo hace el portal de RRHH)', () => {
     it('credenciales correctas → 404 "inicia sesión desde el portal", sin token', async () => {
-      const { status, body } = await login(s, 'eparedes@lesgo.test', CONTRASENA_DEMO);
+      const { status, body } = await login(s, 'nrojas@lesgo.test', CONTRASENA_DEMO);
       assert.equal(status, 404);
       assert.deepEqual(body, { error: MENSAJE_LOGIN_EN_PORTAL });
     });
 
     it('cualquier cuerpo → el mismo 404 (no revela si la cuenta existe ni su estado)', async () => {
-      const casos: unknown[] = [{}, { email: 'eparedes@lesgo.test', password: 'mala' }, { email: 'nadie@lesgo.test', password: 'x' }, { email: 'dfuentes@lesgo.test', password: CONTRASENA_DEMO }];
+      const casos: unknown[] = [{}, { email: 'nrojas@lesgo.test', password: 'mala' }, { email: 'nadie@lesgo.test', password: 'x' }, { email: 'dfuentes@lesgo.test', password: CONTRASENA_DEMO }];
       for (const cuerpo of casos) {
         const { status, body } = await pedir(s, 'POST', '/api/auth/login', {}, cuerpo);
         assert.equal(status, 404, JSON.stringify(cuerpo));
@@ -262,7 +262,7 @@ describe('HTTP · AUTH_MODO=jwt', () => {
 
     it('acepta un token emitido por el portal de RRHH (inicio de sesión único)', async () => {
       const tokenRrhh = jwt.sign(
-        { sub: E.DESPACHO, username: 'cgomez@lesgo.test', role: 'LOG_DESPACHO', employeeId: E.DESPACHO, source: 'db' },
+        { sub: E.DESPACHO, username: 'msazo@lesgo.test', role: 'LOG_DESPACHO', employeeId: E.DESPACHO, source: 'db' },
         SECRETO,
         { algorithm: 'HS256', expiresIn: '8h' }
       );
@@ -326,7 +326,7 @@ describe('HTTP · AUTH_MODO=simulado', () => {
   it('también acepta Bearer (para probar el login real en desarrollo)', async () => {
     const { status, body } = await pedir(s, 'GET', '/api/logistica/auth/me', bearer(await tokenDe(E.RECEPCION)));
     assert.equal(status, 200);
-    assert.equal(body.usuario.username, 'eparedes@lesgo.test');
+    assert.equal(body.usuario.username, 'nrojas@lesgo.test');
   });
 
   it('un Bearer inválido → 401, sin caer en las cabeceras x-user-*', async () => {
@@ -347,7 +347,7 @@ describe('HTTP · AUTH_MODO=simulado', () => {
 
   describe('POST /api/auth/login (solo simulado: desarrollo y pruebas)', () => {
     it('login correcto → { accessToken, usuario } sin datos sensibles; el token sirve en las rutas', async () => {
-      const { status, body } = await login(s, 'eparedes@lesgo.test', CONTRASENA_DEMO);
+      const { status, body } = await login(s, 'nrojas@lesgo.test', CONTRASENA_DEMO);
       assert.equal(status, 200);
       assert.deepEqual(Object.keys(body).sort(), ['accessToken', 'usuario']);
       assert.equal(body.usuario.id_empleado, E.RECEPCION);
@@ -364,7 +364,7 @@ describe('HTTP · AUTH_MODO=simulado', () => {
     });
 
     it('contraseña incorrecta y email inexistente → 401 con el mismo mensaje', async () => {
-      for (const [email, password] of [['eparedes@lesgo.test', 'mala'], ['nadie@lesgo.test', CONTRASENA_DEMO]]) {
+      for (const [email, password] of [['nrojas@lesgo.test', 'mala'], ['nadie@lesgo.test', CONTRASENA_DEMO]]) {
         const { status, body } = await login(s, email, password);
         assert.equal(status, 401);
         assert.deepEqual(body, { error: MENSAJES_AUTH.CREDENCIALES_INVALIDAS });
@@ -386,7 +386,7 @@ describe('HTTP · AUTH_MODO=simulado', () => {
     });
 
     it('faltan email o contraseña, o no son texto → 400', async () => {
-      const cuerpos = [{}, { email: 'eparedes@lesgo.test' }, { password: CONTRASENA_DEMO }, { email: '  ', password: 'x' }, { email: 1, password: 2 }];
+      const cuerpos = [{}, { email: 'nrojas@lesgo.test' }, { password: CONTRASENA_DEMO }, { email: '  ', password: 'x' }, { email: 1, password: 2 }];
       for (const cuerpo of cuerpos) {
         const { status, body } = await pedir(s, 'POST', '/api/auth/login', {}, cuerpo);
         assert.equal(status, 400, JSON.stringify(cuerpo));
@@ -440,7 +440,7 @@ describe('HTTP · AUTH_MODO=simulado', () => {
       const conToken = await pedir(sinSecreto, 'GET', '/api/logistica/auth/me', bearer(await tokenDe(E.DESPACHO)));
       assert.equal(conToken.status, 503);
       assert.equal(conToken.body.error, MENSAJES_AUTH.JWT_NO_CONFIGURADO);
-      const conLogin = await login(sinSecreto, 'cgomez@lesgo.test', CONTRASENA_DEMO);
+      const conLogin = await login(sinSecreto, 'msazo@lesgo.test', CONTRASENA_DEMO);
       assert.equal(conLogin.status, 503);
       assert.equal(conLogin.body.error, MENSAJES_AUTH.JWT_NO_CONFIGURADO);
       const conCabecera = await pedir(sinSecreto, 'GET', '/api/logistica/auth/me', { 'x-user-id': String(E.DESPACHO) });

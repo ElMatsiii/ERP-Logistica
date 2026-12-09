@@ -54,15 +54,15 @@ describe('Sesión · Login contra RRHH (POST /api/auth/login)', () => {
   });
 
   it('el email no distingue mayúsculas ni espacios', async () => {
-    const { usuario } = await servicio().iniciarSesion('  EParedes@LesGo.test ', CONTRASENA_DEMO);
+    const { usuario } = await servicio().iniciarSesion('  NRojas@LesGo.test ', CONTRASENA_DEMO);
     assert.equal(usuario.rol, 'OPERADOR_RECEPCION');
     assert.deepEqual(usuario.permisos, ['RECEPCION_MUELLE']);
   });
 
   it('cada rol de RRHH se traduce a su rol de Logística (incluido Administrador)', async () => {
     const casos: [string, string][] = [
-      ['cgomez@lesgo.test', 'OPERADOR_DESPACHO'],
-      ['eparedes@lesgo.test', 'OPERADOR_RECEPCION'],
+      ['msazo@lesgo.test', 'OPERADOR_DESPACHO'],
+      ['nrojas@lesgo.test', 'OPERADOR_RECEPCION'],
       ['asoto@lesgo.test', 'COORDINADOR_LOGISTICA'],
       ['jmunoz@lesgo.test', 'OPERADOR_DESPACHO'], // varios roles: gana el de mayor privilegio
     ];
@@ -149,13 +149,13 @@ describe('Sesión · Token compatible con RRHH', () => {
   });
 
   it('la firma usa JWT_SECRET (verificable por RRHH con el mismo secreto)', async () => {
-    const { accessToken } = await servicio().iniciarSesion('cgomez@lesgo.test', CONTRASENA_DEMO);
+    const { accessToken } = await servicio().iniciarSesion('msazo@lesgo.test', CONTRASENA_DEMO);
     assert.doesNotThrow(() => jwt.verify(accessToken, SECRETO, { algorithms: ['HS256'] }));
     assert.throws(() => jwt.verify(accessToken, 'otro-secreto'), jwt.JsonWebTokenError);
   });
 
   it('respeta JWT_EXPIRES_IN', async () => {
-    const { accessToken } = await servicio(undefined, { jwtSecret: SECRETO, jwtExpiresInSeg: 1800 }).iniciarSesion('cgomez@lesgo.test', CONTRASENA_DEMO);
+    const { accessToken } = await servicio(undefined, { jwtSecret: SECRETO, jwtExpiresInSeg: 1800 }).iniciarSesion('msazo@lesgo.test', CONTRASENA_DEMO);
     const { iat, exp } = jwt.decode(accessToken) as jwt.JwtPayload;
     assert.equal(exp! - iat!, 1800);
   });
@@ -169,7 +169,7 @@ describe('Sesión · Token compatible con RRHH', () => {
 describe('Sesión · Verificación de token y relectura de la cuenta', () => {
   it('acepta el token emitido por el login', async () => {
     const s = servicio();
-    const { accessToken } = await s.iniciarSesion('cgomez@lesgo.test', CONTRASENA_DEMO);
+    const { accessToken } = await s.iniciarSesion('msazo@lesgo.test', CONTRASENA_DEMO);
     assert.equal(s.verificarToken(accessToken), E.DESPACHO);
     const usuario = await s.usuarioDesdeToken(accessToken);
     assert.equal(usuario.id_empleado, E.DESPACHO);
@@ -179,14 +179,14 @@ describe('Sesión · Verificación de token y relectura de la cuenta', () => {
   it('acepta un token emitido por RRHH (sub como número o como texto)', async () => {
     const s = servicio();
     for (const sub of [E.RECEPCION, String(E.RECEPCION)]) {
-      const token = tokenExterno({ sub, username: 'eparedes@lesgo.test', role: 'LOG_RECEPCION', employeeId: E.RECEPCION, source: 'db' });
+      const token = tokenExterno({ sub, username: 'nrojas@lesgo.test', role: 'LOG_RECEPCION', employeeId: E.RECEPCION, source: 'db' });
       assert.equal((await s.usuarioDesdeToken(token)).rol, 'OPERADOR_RECEPCION');
     }
   });
 
   it('el rol del token es solo informativo: manda el rol que está en RRHH', async () => {
-    // El token dice LOG_COORDINADOR, pero en RRHH el empleado 304 solo es LOG_RECEPCION
-    const token = tokenExterno({ sub: E.RECEPCION, username: 'eparedes@lesgo.test', role: 'LOG_COORDINADOR', employeeId: E.RECEPCION, source: 'db' });
+    // El token dice LOG_COORDINADOR, pero en RRHH el empleado 24 solo es LOG_RECEPCION
+    const token = tokenExterno({ sub: E.RECEPCION, username: 'nrojas@lesgo.test', role: 'LOG_COORDINADOR', employeeId: E.RECEPCION, source: 'db' });
     assert.equal((await servicio().usuarioDesdeToken(token)).rol, 'OPERADOR_RECEPCION');
   });
 

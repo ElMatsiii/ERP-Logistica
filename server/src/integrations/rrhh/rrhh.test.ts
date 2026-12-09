@@ -10,6 +10,7 @@ import { crearClienteRrhh, fijarClienteRrhh, obtenerClienteRrhh } from './index.
 import { rolLogisticaDesde } from './roles.js';
 import { verificarRrhhConLimite } from './salud.js';
 import type { ClienteRrhh } from './tipos.js';
+import { USUARIOS_LOGISTICA } from '../../services/auth.service.js';
 
 // Fecha fija para que los tests no dependan del día en que se ejecutan
 const HOY = new Date(2026, 10, 27, 10, 30); // 27-11-2026 10:30 hora local
@@ -99,9 +100,9 @@ describe('RRHH · Cliente simulado', () => {
 
   describe('buscarCuentaPorEmail', () => {
     it('encuentra la cuenta sin distinguir mayúsculas ni espacios', async () => {
-      const cuenta = await cliente.buscarCuentaPorEmail('  CGomez@LesGo.TEST ');
+      const cuenta = await cliente.buscarCuentaPorEmail('  MSazo@LesGo.TEST ');
       assert.equal(cuenta?.id_empleado, E.DESPACHO);
-      assert.equal(cuenta?.nombre, 'Carlos');
+      assert.equal(cuenta?.nombre, 'Máximo');
       assert.deepEqual(cuenta?.roles, ['LOG_DESPACHO']);
       assert.equal(cuenta?.cargo, 'Encargado de Despacho e-Commerce');
       assert.equal(typeof cuenta?.password_hash, 'string');
@@ -178,7 +179,7 @@ describe('RRHH · Cliente simulado', () => {
 
     it('combina rol y soloActivos', async () => {
       const ids = (await cliente.listarEmpleados({ rol: 'LOG_RECEPCION', soloActivos: true })).map((e) => e.id_empleado);
-      assert.deepEqual(ids, [E.VARIOS_ROLES, E.RECEPCION]);
+      assert.deepEqual(ids, [E.RECEPCION, E.VARIOS_ROLES]);
     });
 
     it('un rol que nadie tiene devuelve una lista vacía', async () => {
@@ -235,6 +236,37 @@ describe('RRHH · Cliente simulado', () => {
   });
 });
 
+describe('RRHH · IDs de los datos simulados', () => {
+  const REALES = { COORDINADOR: 22, DESPACHO: 23, RECEPCION: 24 };
+  const esFicticio = (id: number) => id >= 90001 && id <= 90010;
+
+  it('coordinador, despacho y recepción son los empleados reales #22, #23 y #24', () => {
+    assert.equal(E.COORDINADOR, REALES.COORDINADOR);
+    assert.equal(E.DESPACHO, REALES.DESPACHO);
+    assert.equal(E.RECEPCION, REALES.RECEPCION);
+  });
+
+  it('el resto de los casos usa solo el rango ficticio 90001-90010', () => {
+    const reales = new Set(Object.values(REALES));
+    for (const [caso, id] of Object.entries(E)) {
+      assert.ok(reales.has(id) || esFicticio(id), `${caso}=${id} fuera de los ids acordados`);
+    }
+  });
+
+  it('USUARIOS_LOGISTICA usa los mismos empleados reales, con id_usuario = id_empleado (como rrhh.usuario)', async () => {
+    assert.deepEqual(USUARIOS_LOGISTICA.map((u) => [u.id_empleado, u.rol]), [
+      [22, 'COORDINADOR_LOGISTICA'], [23, 'OPERADOR_DESPACHO'], [24, 'OPERADOR_RECEPCION'],
+    ]);
+    assert.ok(USUARIOS_LOGISTICA.every((u) => u.id_usuario === u.id_empleado));
+    const simulado = new ClienteRrhhSimulado();
+    for (const u of USUARIOS_LOGISTICA) {
+      const cuenta = await simulado.buscarCuentaPorId(u.id_empleado);
+      assert.equal(`${cuenta?.nombre} ${cuenta?.apellido}`, u.nombre, 'mismo nombre en ambos simulados');
+      assert.equal(rolLogisticaDesde(cuenta?.roles), u.rol, 'mismo rol en ambos simulados');
+    }
+  });
+});
+
 describe('RRHH · fechaCalendario', () => {
   it('formatea en fecha local YYYY-MM-DD', () => {
     assert.equal(fechaCalendario(new Date(2026, 0, 5, 23, 59)), '2026-01-05');
@@ -263,11 +295,11 @@ function ejecutorFalso(respuestas: Respuesta[] = []) {
 const sqlDe = (q: Prisma.Sql) => q.sql.replace(/\s+/g, ' ').trim();
 
 const FILA_CUENTA = {
-  id_empleado: 301n,
+  id_empleado: 23n,
   rut: '15.432.908-2',
-  nombre: 'Carlos',
-  apellido: 'Gómez',
-  email: 'cgomez@lesgo.test',
+  nombre: 'Máximo',
+  apellido: 'Sazo',
+  email: 'msazo@lesgo.test',
   estado_empleado: 'ACTIVO',
   estado_usuario: 'Activo',
   password_hash: '$2a$10$hashdeprueba',
@@ -276,11 +308,11 @@ const FILA_CUENTA = {
 };
 
 const FILA_EMPLEADO = {
-  id_empleado: 301,
+  id_empleado: 23,
   rut: '15.432.908-2',
-  nombre: 'Carlos',
-  apellido: 'Gómez',
-  email: 'cgomez@lesgo.test',
+  nombre: 'Máximo',
+  apellido: 'Sazo',
+  email: 'msazo@lesgo.test',
   estado: 'Activo',
   roles: null,
   cargo: 'Operador de Picking',
@@ -330,13 +362,13 @@ describe('RRHH · Cliente de BD (solo lectura)', () => {
 
     it('normaliza la fila: id numérico, estados en minúsculas y roles por id_rol', async () => {
       const { ejecutor } = ejecutorFalso([[FILA_CUENTA]]);
-      const cuenta = await new ClienteRrhhBd(ejecutor).buscarCuentaPorEmail('cgomez@lesgo.test');
+      const cuenta = await new ClienteRrhhBd(ejecutor).buscarCuentaPorEmail('msazo@lesgo.test');
       assert.deepEqual(cuenta, {
-        id_empleado: 301,
+        id_empleado: 23,
         rut: '15.432.908-2',
-        nombre: 'Carlos',
-        apellido: 'Gómez',
-        email: 'cgomez@lesgo.test',
+        nombre: 'Máximo',
+        apellido: 'Sazo',
+        email: 'msazo@lesgo.test',
         estado_empleado: 'activo',
         estado_usuario: 'activo',
         password_hash: '$2a$10$hashdeprueba',
@@ -347,7 +379,7 @@ describe('RRHH · Cliente de BD (solo lectura)', () => {
 
     it('la consulta de cuenta incluye el cargo vigente', async () => {
       const { ejecutor, consultas } = ejecutorFalso([[]]);
-      await new ClienteRrhhBd(ejecutor).buscarCuentaPorId(301);
+      await new ClienteRrhhBd(ejecutor).buscarCuentaPorId(23);
       assert.match(sqlDe(consultas[0]), /rrhh\.contrato_cargo .* AS cargo/);
     });
 
@@ -357,12 +389,12 @@ describe('RRHH · Cliente de BD (solo lectura)', () => {
         [{ ...FILA_CUENTA, estado_usuario: 'BLOQUEADO' }],
       ]);
       const cliente = new ClienteRrhhBd(ejecutor);
-      const cuenta = await cliente.buscarCuentaPorEmail('cgomez@lesgo.test');
+      const cuenta = await cliente.buscarCuentaPorEmail('msazo@lesgo.test');
       assert.equal(cuenta?.estado_empleado, 'inactivo');
       assert.equal(cuenta?.estado_usuario, 'inactivo');
       assert.deepEqual(cuenta?.roles, []);
       assert.equal(cuenta?.password_hash, '');
-      assert.equal((await cliente.buscarCuentaPorEmail('cgomez@lesgo.test'))?.estado_usuario, 'bloqueado');
+      assert.equal((await cliente.buscarCuentaPorEmail('msazo@lesgo.test'))?.estado_usuario, 'bloqueado');
     });
 
     it('devuelve null sin filas, y no consulta si el email viene vacío', async () => {
@@ -377,9 +409,9 @@ describe('RRHH · Cliente de BD (solo lectura)', () => {
   describe('buscarCuentaPorId', () => {
     it('filtra por id_empleado como parámetro', async () => {
       const { ejecutor, consultas } = ejecutorFalso([[FILA_CUENTA]]);
-      const cuenta = await new ClienteRrhhBd(ejecutor).buscarCuentaPorId(301);
-      assert.equal(cuenta?.id_empleado, 301);
-      assert.deepEqual(consultas[0].values, [301]);
+      const cuenta = await new ClienteRrhhBd(ejecutor).buscarCuentaPorId(23);
+      assert.equal(cuenta?.id_empleado, 23);
+      assert.deepEqual(consultas[0].values, [23]);
       assert.match(sqlDe(consultas[0]), /WHERE e\.id_empleado = \?/);
     });
 
@@ -394,11 +426,11 @@ describe('RRHH · Cliente de BD (solo lectura)', () => {
   describe('obtenerEmpleado y listarEmpleados', () => {
     it('obtenerEmpleado no lee rrhh.usuario ni password_hash', async () => {
       const { ejecutor, consultas } = ejecutorFalso([[FILA_EMPLEADO]]);
-      const emp = await new ClienteRrhhBd(ejecutor).obtenerEmpleado(301);
+      const emp = await new ClienteRrhhBd(ejecutor).obtenerEmpleado(23);
       assert.deepEqual(emp, { ...FILA_EMPLEADO, estado: 'activo', roles: [] });
       assert.doesNotMatch(sqlDe(consultas[0]), /rrhh\.usuario|password/i);
       assert.match(sqlDe(consultas[0]), /rrhh\.contrato_cargo/);
-      assert.deepEqual(consultas[0].values, [301]);
+      assert.deepEqual(consultas[0].values, [23]);
     });
 
     it('obtenerEmpleado devuelve null si no existe', async () => {
@@ -423,9 +455,9 @@ describe('RRHH · Cliente de BD (solo lectura)', () => {
     it('envía la fecha calendario local como parámetro y solo cuenta aprobada / en_curso', async () => {
       const { ejecutor, consultas } = ejecutorFalso([[{ ausente: true }], [{ ausente: false }]]);
       const cliente = new ClienteRrhhBd(ejecutor);
-      assert.equal(await cliente.estaAusente(302, HOY), true);
-      assert.equal(await cliente.estaAusente(302, HOY), false);
-      assert.deepEqual(consultas[0].values, [302, '2026-11-27']);
+      assert.equal(await cliente.estaAusente(90002, HOY), true);
+      assert.equal(await cliente.estaAusente(90002, HOY), false);
+      assert.deepEqual(consultas[0].values, [90002, '2026-11-27']);
       assert.match(sqlDe(consultas[0]), /IN \('aprobada', 'en_curso'\)/);
       assert.match(sqlDe(consultas[0]), /FROM rrhh\.solicitud_ausencia/);
     });
@@ -435,7 +467,7 @@ describe('RRHH · Cliente de BD (solo lectura)', () => {
       const cliente = new ClienteRrhhBd(ejecutor);
       assert.equal(await cliente.estaAusente(-5, HOY), false);
       assert.equal(consultas.length, 0);
-      await assert.rejects(cliente.estaAusente(302, new Date('x')), TypeError);
+      await assert.rejects(cliente.estaAusente(90002, new Date('x')), TypeError);
     });
   });
 
@@ -608,7 +640,7 @@ describe('RRHH · Lecturas unificadas (modo simulado, misma regla que la consult
 
   it('nombresEmpleados: incluye inactivos y omite ids inexistentes', async () => {
     const nombres = await cliente.nombresEmpleados([E.RECEPCION, E.INACTIVO, 999999]);
-    assert.deepEqual([...nombres].sort((a, b) => a[0] - b[0]), [[E.RECEPCION, 'Esteban Paredes'], [E.INACTIVO, 'Patricio Vera']].sort((a, b) => (a[0] as number) - (b[0] as number)));
+    assert.deepEqual([...nombres].sort((a, b) => a[0] - b[0]), [[E.RECEPCION, 'Nicolás Rojas'], [E.INACTIVO, 'Patricio Vera']].sort((a, b) => (a[0] as number) - (b[0] as number)));
   });
 });
 

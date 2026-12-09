@@ -110,11 +110,11 @@ describe('Cubicación con el maestro de Inventario (Fase 5)', () => {
   it('las OC muestran SKU, nombre y peso de Inventario; sin dato queda null (no 2.0 kg)', async () => {
     const ocs = [
       {
-        id_oc: 8001,
+        id_oc: 1,
         proveedor: 'LEGO',
         detalles: [
-          { id: 1, id_oc: 8001, id_producto: 112, cantidad_esperada: 5 },
-          { id: 2, id_oc: 8001, id_producto: 99999, cantidad_esperada: 1 },
+          { id: 1, id_oc: 1, id_producto: 112, cantidad_esperada: 5 },
+          { id: 2, id_oc: 1, id_producto: 99999, cantidad_esperada: 1 },
         ],
       },
     ];

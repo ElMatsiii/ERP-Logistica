@@ -17,14 +17,14 @@ function crearRepositorio() {
     fallarGuardado: null as Error | null,
     // OC como las devuelve compras.compras_oc (estado y productos los valida también Inventario)
     ocs: new Map<number, any>([
-      [8001, { id_oc: 8001, id_proveedor: 4, proveedor: 'LEGO System A/S', estado: 'EMITIDA', detalles: [{ id_producto: 75192 }, { id_producto: 75288 }] }],
-      [8002, { id_oc: 8002, id_proveedor: 4, proveedor: 'LEGO System A/S', estado: 'COMPLETADA', detalles: [{ id_producto: 75192 }] }],
+      [1, { id_oc: 1, id_proveedor: 4, proveedor: 'LEGO System A/S', estado: 'EMITIDA', detalles: [{ id_producto: 75192 }, { id_producto: 75288 }] }],
+      [2, { id_oc: 2, id_proveedor: 4, proveedor: 'LEGO System A/S', estado: 'COMPLETADA', detalles: [{ id_producto: 75192 }] }],
     ]),
     async getCompraById(id: number) {
       return repo.ocs.get(id) ?? null;
     },
     async existeEmpleado(id: number) {
-      return [301, 304].includes(id);
+      return [23, 24].includes(id);
     },
     async existeRecepcion(idOc: number, guia: string) {
       return actas.some((a) => a.id_oc === idOc && a.nro_guia_proveedor === guia);
@@ -56,9 +56,9 @@ class InventarioEspia extends ClienteInventarioSimulado {
 }
 
 const SOLICITUD = (): RegistrarRecepcionRequest => ({
-  id_oc: 8001,
-  id_empleado_receptor: 304,
-  nro_guia_proveedor: 'gp-8001-1',
+  id_oc: 1,
+  id_empleado_receptor: 24,
+  nro_guia_proveedor: 'gp-oc1-1',
   lineas: [
     { id_producto: 75192, id_bodega: 1, cantidad_esperada: 10, cantidad_recibida: 10, cantidad_danada: 1, motivo_dano: 'Caja aplastada' },
     { id_producto: 75288, id_bodega: 2, cantidad_esperada: 5, cantidad_recibida: 3, cantidad_danada: 0 },
@@ -95,10 +95,10 @@ describe('Recepción en muelle con Inventario (Fase 4)', () => {
     assert.ok(res.inventario.id_movimiento_ingreso);
 
     const enviado = inventario.enviados[0];
-    assert.equal(enviado.id_oc, 8001);
+    assert.equal(enviado.id_oc, 1);
     assert.equal(enviado.id_proveedor, 4, 'el proveedor se toma de la OC');
-    assert.equal(enviado.nro_guia_proveedor, 'GP-8001-1', 'la guía se normaliza en mayúsculas');
-    assert.equal(enviado.id_empleado, 304);
+    assert.equal(enviado.nro_guia_proveedor, 'GP-OC1-1', 'la guía se normaliza en mayúsculas');
+    assert.equal(enviado.id_empleado, 24);
     assert.deepEqual(enviado.lineas, [
       { id_producto: 75192, id_bodega: 1, cantidad: 9 },
       { id_producto: 75288, id_bodega: 2, cantidad: 3 },
@@ -106,7 +106,7 @@ describe('Recepción en muelle con Inventario (Fase 4)', () => {
 
     const acta = repo.actas[0];
     assert.equal(acta.id_proveedor, 4);
-    assert.equal(acta.nro_guia_proveedor, 'GP-8001-1');
+    assert.equal(acta.nro_guia_proveedor, 'GP-OC1-1');
     assert.deepEqual(acta.detalles.map((d: any) => d.id_bodega), [1, 2]);
     assert.match(acta.observacion, /movimiento #/);
   });
@@ -159,7 +159,7 @@ describe('Recepción en muelle con Inventario (Fase 4)', () => {
   });
 
   it('rechaza una OC de Compras que no está EMITIDA ni CON_PROBLEMAS (como Inventario)', async () => {
-    const solicitud = { ...SOLICITUD(), id_oc: 8002 };
+    const solicitud = { ...SOLICITUD(), id_oc: 2 };
     solicitud.lineas = [solicitud.lineas[0]];
     await esperarError(servicio().registrarRecepcion(solicitud), 409, /COMPLETADA en Compras/);
     assert.equal(inventario.enviados.length, 0);

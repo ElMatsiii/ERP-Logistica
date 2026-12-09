@@ -54,19 +54,22 @@ export const HASH_SIMULADO = '$2b$10$5ovnYQsASparZwg8AgtPw.Okn01693JZ9993CdSFf7H
 
 /**
  * IDs de los empleados de prueba, para usarlos en tests sin repetir números.
- * 301, 304 y 305 coinciden con USUARIOS_LOGISTICA (auth.service.ts) y con los datos de prueba existentes.
+ * COORDINADOR, DESPACHO y RECEPCION son empleados reales de rrhh.empleado (#22, #23 y #24), los mismos de
+ * USUARIOS_LOGISTICA (auth.service.ts). El resto son casos ficticios en el rango 90001-90010, que no existe
+ * en RRHH: solo sirven para tests unitarios (una escritura con ellos sería rechazada por las FK).
+ * Los IDs de prueba anteriores a la integración (empleados y OC) ya no existen en los maestros reales: no usarlos.
  */
 export const EMPLEADOS_SIMULADOS = {
-  COORDINADOR: 305,
-  DESPACHO: 301,
-  RECEPCION: 304,
-  ADMINISTRADOR_ERP: 310,
-  DESPACHO_AUSENTE: 302,
-  VARIOS_ROLES: 303,
-  BLOQUEADO: 311,
-  INACTIVO: 312,
-  SIN_ROL_LOGISTICA: 313,
-  SIN_USUARIO: 314,
+  COORDINADOR: 22,
+  DESPACHO: 23,
+  RECEPCION: 24,
+  ADMINISTRADOR_ERP: 90001,
+  DESPACHO_AUSENTE: 90002,
+  VARIOS_ROLES: 90003,
+  BLOQUEADO: 90004,
+  INACTIVO: 90005,
+  SIN_ROL_LOGISTICA: 90006,
+  SIN_USUARIO: 90007,
 } as const;
 
 const E = EMPLEADOS_SIMULADOS;
@@ -75,8 +78,8 @@ const activo = { estado: 'activo' as const, password_hash: HASH_SIMULADO };
 export function empleadosSimuladosPorDefecto(): EmpleadoSimulado[] {
   return [
     {
-      id_empleado: E.DESPACHO, rut: '15.432.908-2', nombre: 'Carlos', apellido: 'Gómez',
-      email: 'cgomez@lesgo.test', estado: 'activo', cargo: 'Encargado de Despacho e-Commerce',
+      id_empleado: E.DESPACHO, rut: '15.432.908-2', nombre: 'Máximo', apellido: 'Sazo',
+      email: 'msazo@lesgo.test', estado: 'activo', cargo: 'Encargado de Despacho e-Commerce',
       roles: ['LOG_DESPACHO'], usuario: { ...activo },
     },
     {
@@ -90,8 +93,8 @@ export function empleadosSimuladosPorDefecto(): EmpleadoSimulado[] {
       roles: ['Asistente', 'LOG_DESPACHO', 'LOG_RECEPCION'], usuario: { ...activo },
     },
     {
-      id_empleado: E.RECEPCION, rut: '14.981.452-3', nombre: 'Esteban', apellido: 'Paredes',
-      email: 'eparedes@lesgo.test', estado: 'activo', cargo: 'Encargado de Recepción en Muelle',
+      id_empleado: E.RECEPCION, rut: '14.981.452-3', nombre: 'Nicolás', apellido: 'Rojas',
+      email: 'nrojas@lesgo.test', estado: 'activo', cargo: 'Encargado de Recepción en Muelle',
       roles: ['LOG_RECEPCION'], usuario: { ...activo },
     },
     {

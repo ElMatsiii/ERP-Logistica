@@ -50,7 +50,7 @@ describe('Repositorio · empleados de RRHH a través del adaptador', () => {
   it('nombres para el historial de recepciones vienen del adaptador', async () => {
     const repo = new LogisticaRepository(new ClienteRrhhSimulado()) as any;
     const { empleados, proveedores } = await repo.getNombresMaestros([E.RECEPCION, E.RECEPCION], []);
-    assert.deepEqual([...empleados], [[E.RECEPCION, 'Esteban Paredes']]);
+    assert.deepEqual([...empleados], [[E.RECEPCION, 'Nicolás Rojas']]);
     assert.equal(proveedores.size, 0);
   });
 

@@ -91,7 +91,7 @@ function otBase(overrides: Partial<any> = {}) {
   return {
     id: 'OT-4091',
     id_pedido: 10294,
-    id_operador: 301,
+    id_operador: 23,
     estado: 'CERRADO',
     direccion_id: 1,
     direccion: { comuna_id: 1 },
@@ -144,7 +144,7 @@ describe('Despacho con Inventario (Fase 3)', () => {
     const enviado = inventario.enviados[0];
     assert.equal(enviado.id_despacho, res.guia.id);
     assert.equal(enviado.id_pedido, 10294);
-    assert.equal(enviado.id_empleado, 301);
+    assert.equal(enviado.id_empleado, 23);
     assert.deepEqual(enviado.lineas, [
       { id_producto: 75192, cantidad: 1 },
       { id_producto: 10294, cantidad: 2 },

@@ -48,32 +48,32 @@ describe('ELT-35 · Gestión de Usuarios y Roles (RBAC Logística y Transporte)'
   });
 
   describe('2. Usuarios y Mapeo de Identidad', () => {
-    it('contiene los perfiles de demostración (M. Pizarro, C. Gómez, E. Paredes)', () => {
+    it('contiene los perfiles de demostración (M. Pizarro, M. Sazo, N. Rojas)', () => {
       const usuarios = authService.getUsuarios();
       assert.equal(usuarios.length, 3);
 
       const pizarro = authService.getUsuarioByUsername('mpizarro');
       assert.ok(pizarro);
       assert.equal(pizarro?.rol, 'COORDINADOR_LOGISTICA');
-      assert.equal(pizarro?.id_empleado, 305);
+      assert.equal(pizarro?.id_empleado, 22);
 
-      const gomez = authService.getUsuarioByUsername('cgomez');
-      assert.ok(gomez);
-      assert.equal(gomez?.rol, 'OPERADOR_DESPACHO');
-      assert.equal(gomez?.id_empleado, 301);
+      const sazo = authService.getUsuarioByUsername('msazo');
+      assert.ok(sazo);
+      assert.equal(sazo?.rol, 'OPERADOR_DESPACHO');
+      assert.equal(sazo?.id_empleado, 23);
 
-      const paredes = authService.getUsuarioByUsername('eparedes');
-      assert.ok(paredes);
-      assert.equal(paredes?.rol, 'OPERADOR_RECEPCION');
-      assert.equal(paredes?.id_empleado, 304);
+      const rojas = authService.getUsuarioByUsername('nrojas');
+      assert.ok(rojas);
+      assert.equal(rojas?.rol, 'OPERADOR_RECEPCION');
+      assert.equal(rojas?.id_empleado, 24);
     });
 
     it('busca correctamente por id_empleado o id_usuario', () => {
-      const porEmpleado = authService.getUsuarioById(305);
+      const porEmpleado = authService.getUsuarioById(22);
       assert.equal(porEmpleado?.username, 'mpizarro');
 
-      const porUsuario = authService.getUsuarioById(3);
-      assert.equal(porUsuario?.username, 'cgomez');
+      const porUsuario = authService.getUsuarioById(23); // id_usuario = id_empleado, como en rrhh.usuario
+      assert.equal(porUsuario?.username, 'msazo');
     });
   });
 
@@ -87,11 +87,11 @@ describe('ELT-35 · Gestión de Usuarios y Roles (RBAC Logística y Transporte)'
       identificarUsuario(req, res, next);
       assert.ok(called);
       assert.equal(req.usuario?.rol, 'OPERADOR_RECEPCION');
-      assert.equal(req.usuario?.nombre, 'Esteban Paredes');
+      assert.equal(req.usuario?.nombre, 'Nicolás Rojas');
     });
 
     it('identifica al usuario según x-user-id', () => {
-      const req: any = { headers: { 'x-user-id': '301' } };
+      const req: any = { headers: { 'x-user-id': '23' } };
       const res: any = {};
       let called = false;
       const next = () => { called = true; };
@@ -99,7 +99,7 @@ describe('ELT-35 · Gestión de Usuarios y Roles (RBAC Logística y Transporte)'
       identificarUsuario(req, res, next);
       assert.ok(called);
       assert.equal(req.usuario?.rol, 'OPERADOR_DESPACHO');
-      assert.equal(req.usuario?.username, 'cgomez');
+      assert.equal(req.usuario?.username, 'msazo');
     });
 
     /** res falso que registra status y cuerpo */
