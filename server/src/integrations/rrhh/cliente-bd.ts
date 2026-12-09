@@ -206,6 +206,22 @@ export class ClienteRrhhBd implements ClienteRrhh {
     return nombres;
   }
 
+  async ausentesEn(idsEmpleado: readonly number[], fecha: Date): Promise<Set<number>> {
+    const dia = fechaCalendario(fecha); // lanza TypeError si la fecha es inválida
+    const ids = [...new Set(idsEmpleado)].filter(esIdValido);
+    if (ids.length === 0) return new Set();
+    const filas = await this.consultar<Array<{ id: number | bigint }>>(
+      Prisma.sql`
+        SELECT DISTINCT sa.id_empleado AS id
+        FROM rrhh.solicitud_ausencia sa
+        WHERE sa.id_empleado IN (${Prisma.join(ids)})
+          AND lower(sa.estado::text) IN ('aprobada', 'en_curso')
+          AND ${dia}::date BETWEEN sa.fecha_inicio::date AND sa.fecha_fin::date`,
+      'ausentesEn'
+    );
+    return new Set(filas.map((f) => Number(f.id)));
+  }
+
   private async buscarCuenta(condicion: Prisma.Sql, operacion: string): Promise<CuentaRrhh | null> {
     const filas = await this.consultar<FilaCuenta[]>(
       Prisma.sql`

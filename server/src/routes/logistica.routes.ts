@@ -58,6 +58,9 @@ export function createLogisticaRouter(opciones: OpcionesLogisticaRouter): Router
 
   // Auxiliares de recepción: receptores (RRHH) y bodegas de ingreso (Inventario)
   router.get('/empleados', ctrl.getEmpleados);
+
+  // Operadores de OT según RRHH (rol de despacho o coordinación); ?disponibles=true excluye ausentes hoy
+  router.get('/operadores', ctrl.getOperadores);
   router.get('/bodegas', ctrl.getBodegas);
 
   // 8. Estado de la integración con Inventario (modo real o simulado, y si responde)

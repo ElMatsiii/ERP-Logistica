@@ -78,7 +78,7 @@ const activo = { estado: 'activo' as const, password_hash: HASH_SIMULADO };
 export function empleadosSimuladosPorDefecto(): EmpleadoSimulado[] {
   return [
     {
-      id_empleado: E.DESPACHO, rut: '15.432.908-2', nombre: 'Máximo', apellido: 'Sazo',
+      id_empleado: E.DESPACHO, rut: '15.432.908-2', nombre: 'Maximo', apellido: 'Sazo',
       email: 'msazo@lesgo.test', estado: 'activo', cargo: 'Encargado de Despacho e-Commerce',
       roles: ['LOG_DESPACHO'], usuario: { ...activo },
     },
@@ -215,8 +215,17 @@ export class ClienteRrhhSimulado implements ClienteRrhh {
     return new Map(this.empleados.filter((e) => buscados.has(e.id_empleado)).map((e) => [e.id_empleado, nombreCompleto(e)]));
   }
 
-  async estaAusente(idEmpleado: number, fecha: Date): Promise<boolean> {
+  async ausentesEn(idsEmpleado: readonly number[], fecha: Date): Promise<Set<number>> {
     const dia = fechaCalendario(fecha);
+    return new Set([...new Set(idsEmpleado)].filter((id) => this.ausenteEnDia(id, dia)));
+  }
+
+  async estaAusente(idEmpleado: number, fecha: Date): Promise<boolean> {
+    return this.ausenteEnDia(idEmpleado, fechaCalendario(fecha));
+  }
+
+  /** Ausencia aprobada o en curso que cubre el día (YYYY-MM-DD), ambos extremos incluidos. */
+  private ausenteEnDia(idEmpleado: number, dia: string): boolean {
     return this.ausencias.some(
       (a) =>
         a.id_empleado === idEmpleado &&

@@ -102,7 +102,7 @@ describe('RRHH · Cliente simulado', () => {
     it('encuentra la cuenta sin distinguir mayúsculas ni espacios', async () => {
       const cuenta = await cliente.buscarCuentaPorEmail('  MSazo@LesGo.TEST ');
       assert.equal(cuenta?.id_empleado, E.DESPACHO);
-      assert.equal(cuenta?.nombre, 'Máximo');
+      assert.equal(cuenta?.nombre, 'Maximo');
       assert.deepEqual(cuenta?.roles, ['LOG_DESPACHO']);
       assert.equal(cuenta?.cargo, 'Encargado de Despacho e-Commerce');
       assert.equal(typeof cuenta?.password_hash, 'string');
@@ -297,7 +297,7 @@ const sqlDe = (q: Prisma.Sql) => q.sql.replace(/\s+/g, ' ').trim();
 const FILA_CUENTA = {
   id_empleado: 23n,
   rut: '15.432.908-2',
-  nombre: 'Máximo',
+  nombre: 'Maximo',
   apellido: 'Sazo',
   email: 'msazo@lesgo.test',
   estado_empleado: 'ACTIVO',
@@ -310,7 +310,7 @@ const FILA_CUENTA = {
 const FILA_EMPLEADO = {
   id_empleado: 23,
   rut: '15.432.908-2',
-  nombre: 'Máximo',
+  nombre: 'Maximo',
   apellido: 'Sazo',
   email: 'msazo@lesgo.test',
   estado: 'Activo',
@@ -366,7 +366,7 @@ describe('RRHH · Cliente de BD (solo lectura)', () => {
       assert.deepEqual(cuenta, {
         id_empleado: 23,
         rut: '15.432.908-2',
-        nombre: 'Máximo',
+        nombre: 'Maximo',
         apellido: 'Sazo',
         email: 'msazo@lesgo.test',
         estado_empleado: 'activo',
@@ -556,7 +556,7 @@ const PR11_NOMBRES = (ids: number[]) => Prisma.sql`
 
 describe('RRHH · Lecturas unificadas desde el repositorio (modo bd: mismo SQL que el PR #11)', () => {
   it('listarEmpleadosSeleccionables usa exactamente la consulta de getEmpleados y devuelve sus filas tal cual', async () => {
-    const filas = [{ id_empleado: 5, nombre: 'Constanza Vergara', cargo: 'Jefe(a) de Logística y Transporte' }];
+    const filas = [{ id_empleado: 23, nombre: 'Maximo Sazo', cargo: 'Sin cargo vigente' }];
     const { ejecutor, consultas } = ejecutorFalso([filas]);
     const resultado = await new ClienteRrhhBd(ejecutor).listarEmpleadosSeleccionables();
     assert.equal(sqlDe(consultas[0]), sqlDe(PR11_GET_EMPLEADOS));
@@ -580,11 +580,11 @@ describe('RRHH · Lecturas unificadas desde el repositorio (modo bd: mismo SQL q
   });
 
   it('nombresEmpleados usa exactamente la consulta de getNombresMaestros, sin ids repetidos', async () => {
-    const { ejecutor, consultas } = ejecutorFalso([[{ id: 5, nombre: 'Constanza Vergara' }]]);
-    const nombres = await new ClienteRrhhBd(ejecutor).nombresEmpleados([5, 5, 7]);
-    assert.equal(sqlDe(consultas[0]), sqlDe(PR11_NOMBRES([5, 7])));
-    assert.deepEqual(consultas[0].values, [5, 7]);
-    assert.deepEqual([...nombres], [[5, 'Constanza Vergara']]);
+    const { ejecutor, consultas } = ejecutorFalso([[{ id: 23, nombre: 'Maximo Sazo' }]]);
+    const nombres = await new ClienteRrhhBd(ejecutor).nombresEmpleados([23, 23, 7]);
+    assert.equal(sqlDe(consultas[0]), sqlDe(PR11_NOMBRES([23, 7])));
+    assert.deepEqual(consultas[0].values, [23, 7]);
+    assert.deepEqual([...nombres], [[23, 'Maximo Sazo']]);
   });
 
   it('nombresEmpleados sin ids no consulta', async () => {
@@ -602,6 +602,36 @@ describe('RRHH · Lecturas unificadas desde el repositorio (modo bd: mismo SQL q
       assert.equal(err.cause, original);
       return true;
     });
+  });
+});
+
+describe('RRHH · ausentesEn (ausencias de varios empleados en una consulta)', () => {
+  it('bd: una sola consulta, ids sin repetir como parámetros y mismo criterio que estaAusente', async () => {
+    const { ejecutor, consultas } = ejecutorFalso([[{ id: 90002n }]]);
+    const ausentes = await new ClienteRrhhBd(ejecutor).ausentesEn([23, 90002, 23, 0, -1], HOY);
+    assert.deepEqual([...ausentes], [90002]);
+    assert.equal(consultas.length, 1);
+    assert.deepEqual(consultas[0].values, [23, 90002, '2026-11-27']);
+    assert.match(sqlDe(consultas[0]), /^SELECT DISTINCT sa\.id_empleado AS id FROM rrhh\.solicitud_ausencia sa/);
+    assert.match(sqlDe(consultas[0]), /IN \('aprobada', 'en_curso'\)/);
+  });
+
+  it('bd: sin ids válidos no consulta; una fecha inválida lanza', async () => {
+    const { ejecutor, consultas } = ejecutorFalso();
+    const cliente = new ClienteRrhhBd(ejecutor);
+    assert.equal((await cliente.ausentesEn([], HOY)).size, 0);
+    assert.equal((await cliente.ausentesEn([0, -3], HOY)).size, 0);
+    assert.equal(consultas.length, 0);
+    await assert.rejects(cliente.ausentesEn([23], new Date('x')), TypeError);
+  });
+
+  it('simulado: coincide con estaAusente para cada empleado', async () => {
+    const cliente = new ClienteRrhhSimulado({ hoy: HOY });
+    const ids = Object.values(E);
+    const ausentes = await cliente.ausentesEn(ids, HOY);
+    for (const id of ids) assert.equal(ausentes.has(id), await cliente.estaAusente(id, HOY), `id ${id}`);
+    assert.deepEqual([...ausentes], [E.DESPACHO_AUSENTE]);
+    await assert.rejects(cliente.ausentesEn([], new Date('x')), TypeError);
   });
 });
 

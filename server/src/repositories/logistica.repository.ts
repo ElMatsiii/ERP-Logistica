@@ -81,9 +81,9 @@ export interface RecepcionData {
   detalles: RecepcionItemData[];
 }
 
-/** Empleados de RRHH para trabajar sin base de datos (mismos ids que rrhh.empleado) */
+/** Respaldo cuando la BD no responde: el empleado real #23 (LOG_DESPACHO), tal como aparece en rrhh.empleado */
 const EMPLEADOS_FALLBACK = [
-  { id_empleado: 5, nombre: 'Constanza Vergara', cargo: 'Jefe(a) de Logística y Transporte' },
+  { id_empleado: 23, nombre: 'Maximo Sazo', cargo: 'Sin cargo vigente' },
 ];
 
 /**

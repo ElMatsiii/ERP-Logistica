@@ -58,7 +58,7 @@ export const USUARIOS_LOGISTICA: UsuarioLogistica[] = [
     id_usuario: 23,
     id_empleado: 23,
     username: 'msazo',
-    nombre: 'Máximo Sazo',
+    nombre: 'Maximo Sazo',
     rut: '15.432.908-2',
     cargo: 'Encargado de Despacho e-Commerce',
     rol: 'OPERADOR_DESPACHO',

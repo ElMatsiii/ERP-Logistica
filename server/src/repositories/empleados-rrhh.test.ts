@@ -7,11 +7,11 @@ import { RrhhError, type ClienteRrhh } from '../integrations/rrhh/index.js';
 
 /*
  * El repositorio ya no consulta rrhh.empleado: delega en el adaptador (que respeta RRHH_MODO)
- * y conserva el respaldo del PR #11 (empleado #5) solo cuando la BD no responde.
+ * y conserva el respaldo (empleado real #23) solo cuando la BD no responde.
  * Ninguna de estas pruebas toca la base de datos.
  */
 
-const RESPALDO = [{ id_empleado: 5, nombre: 'Constanza Vergara', cargo: 'Jefe(a) de Logística y Transporte' }];
+const RESPALDO = [{ id_empleado: 23, nombre: 'Maximo Sazo', cargo: 'Sin cargo vigente' }];
 
 /** Cliente de RRHH cuyas lecturas fallan con el error indicado */
 function clienteQueFalla(error: unknown): ClienteRrhh {
@@ -54,15 +54,15 @@ describe('Repositorio · empleados de RRHH a través del adaptador', () => {
     assert.equal(proveedores.size, 0);
   });
 
-  describe('BD sin conexión: mismo respaldo que el PR #11', () => {
-    it('getEmpleados devuelve el empleado de respaldo #5', async () => {
+  describe('BD sin conexión: respaldo con el empleado #23', () => {
+    it('getEmpleados devuelve el empleado de respaldo #23', async () => {
       assert.deepEqual(await new LogisticaRepository(clienteQueFalla(errorConexion())).getEmpleados(), RESPALDO);
     });
 
     it('existeEmpleado acepta solo al empleado de respaldo', async () => {
       const repo = new LogisticaRepository(clienteQueFalla(errorConexion()));
-      assert.equal(await repo.existeEmpleado(5), true);
-      assert.equal(await repo.existeEmpleado(E.RECEPCION), false);
+      assert.equal(await repo.existeEmpleado(23), true);
+      assert.equal(await repo.existeEmpleado(E.RECEPCION), false); // #24 no está en el respaldo
     });
 
     it('también reconoce el error de conexión de Prisma sin envolver', async () => {
@@ -81,6 +81,6 @@ describe('Repositorio · empleados de RRHH a través del adaptador', () => {
     const otro = new RrhhError({ tipo: 'SIN_PERMISO', mensaje: 'Sin permiso de lectura sobre el esquema rrhh', operacion: 'x', cause: { code: 'P2010' } });
     const repo = new LogisticaRepository(clienteQueFalla(otro));
     await assert.rejects(repo.getEmpleados(), RrhhError);
-    await assert.rejects(repo.existeEmpleado(5), RrhhError);
+    await assert.rejects(repo.existeEmpleado(23), RrhhError);
   });
 });

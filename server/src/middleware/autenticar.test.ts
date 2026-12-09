@@ -318,6 +318,13 @@ describe('HTTP · AUTH_MODO=simulado', () => {
     assert.equal(body.id_empleado, E.DESPACHO);
   });
 
+  it('GET /api/logistica/operadores exige identificación y responde a cualquier rol', async () => {
+    assert.equal((await pedir(s, 'GET', '/api/logistica/operadores?disponibles=true')).status, 401);
+    const { status, body } = await pedir(s, 'GET', '/api/logistica/operadores?disponibles=true', { 'x-user-id': String(E.RECEPCION) });
+    assert.equal(status, 200);
+    assert.equal(body.accion, 'getOperadores');
+  });
+
   it('x-user-role desconocido → 401', async () => {
     const { status } = await pedir(s, 'GET', '/api/logistica/auth/me', { 'x-user-role': 'SUPERADMIN' });
     assert.equal(status, 401);

@@ -1,13 +1,30 @@
 import { Request, Response } from 'express';
 import { LogisticaService, ValidationError } from '../services/logistica.service.js';
 import { obtenerClienteInventario } from '../integrations/inventario/index.js';
+import { OperadoresService } from '../services/operadores.service.js';
 
 export class LogisticaController {
   private service: LogisticaService;
+  private operadores: OperadoresService;
 
-  constructor(service?: LogisticaService) {
+  constructor(service?: LogisticaService, operadores?: OperadoresService) {
     this.service = service || new LogisticaService();
+    this.operadores = operadores || new OperadoresService();
   }
+
+  /** GET /operadores?disponibles=true: operadores de OT según RRHH (rol de despacho o coordinación). */
+  getOperadores = async (req: Request, res: Response) => {
+    try {
+      const disponibles = String(req.query.disponibles ?? '').toLowerCase() === 'true';
+      res.json(await this.operadores.listarOperadores({ disponibles }));
+    } catch (error: any) {
+      if (error instanceof ValidationError) {
+        return res.status(error.statusCode).json({ error: error.message });
+      }
+      console.error('Error al listar operadores:', error);
+      res.status(500).json({ error: 'Error al consultar operadores' });
+    }
+  };
 
   getPedidosPendientes = async (req: Request, res: Response) => {
     try {

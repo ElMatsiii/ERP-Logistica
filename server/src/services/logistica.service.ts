@@ -22,6 +22,10 @@ import {
   type ClienteInventario,
   type LineaDespachoInventario,
 } from '../integrations/inventario/index.js';
+import { ValidationError } from './errores.js';
+
+// ValidationError vive en services/errores.ts; se re-exporta para no cambiar las importaciones existentes
+export { ValidationError };
 
 /** Estados que asigna el sistema mientras Inventario confirma el egreso de stock */
 export const ESTADO_PENDIENTE_STOCK = 'Pendiente de stock';
@@ -39,14 +43,6 @@ export interface ConfirmacionStock {
   reintentable?: boolean;
 }
 
-export class ValidationError extends Error {
-  statusCode: number;
-  constructor(message: string, statusCode: number = 422) {
-    super(message);
-    this.name = 'ValidationError';
-    this.statusCode = statusCode;
-  }
-}
 
 /**
  * Convierte un error de Inventario en una respuesta para nuestro cliente:

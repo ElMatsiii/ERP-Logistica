@@ -72,6 +72,8 @@ export interface ClienteRrhh {
   listarEmpleados(filtro?: FiltroEmpleadosRrhh): Promise<EmpleadoRrhh[]>;
   /** true si el empleado tiene una ausencia aprobada o en curso que cubre `fecha` */
   estaAusente(idEmpleado: number, fecha: Date): Promise<boolean>;
+  /** De los ids dados, los que están ausentes en `fecha` (mismo criterio que estaAusente), en una sola consulta. */
+  ausentesEn(idsEmpleado: readonly number[], fecha: Date): Promise<Set<number>>;
   /**
    * Empleados activos para un selector: primero los de Logística (rol LOG_* o cargo de Logística),
    * después el resto, por id. Es la consulta que usaba getEmpleados del repositorio (PR #11).
