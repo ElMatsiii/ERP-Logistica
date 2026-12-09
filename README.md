@@ -123,6 +123,8 @@ Abre en tu navegador: **`http://localhost:5173`**
 
 Si otro módulo (Ventas, Inventario, RRHH) o el equipo docente necesita consumir la API REST de Logística localmente sin instalar dependencias de Node.js:
 
+El contenedor toma `DATABASE_URL` y las variables de Inventario y de RRHH (`AUTH_MODO`, `RRHH_MODO`, `JWT_SECRET`, `JWT_EXPIRES_IN`) del `.env` de la raíz. `docker-compose.yml` no contiene credenciales, y si falta `DATABASE_URL`, `docker compose` se detiene con un aviso.
+
 ```bash
 # Construir y levantar el backend de Logística en segundo plano
 docker compose up --build -d server
