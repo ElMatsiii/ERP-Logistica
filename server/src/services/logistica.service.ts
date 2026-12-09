@@ -616,6 +616,8 @@ export class LogisticaService {
   /**
    * Llama al egreso de Inventario y deja registrado el resultado en la bitácora de la guía.
    * Si Inventario falla, la guía queda en 'Error de stock' (no se lanza: la guía ya existe).
+   * El egreso se registra a nombre de quien despacha o reintenta (el usuario de la sesión, de
+   * rrhh.empleado), no del operador de picking de la OT. responsable ya viene validado por exigirResponsable.
    */
   private async confirmarEgreso(
     guiaId: string,
@@ -628,7 +630,7 @@ export class LogisticaService {
         id_despacho: guiaId,
         num_seguimiento: numSeguimiento,
         id_pedido: ot.id_pedido,
-        id_empleado: ot.id_operador,
+        id_empleado: responsable.id_empleado,
         lineas: this.lineasDespacho(ot),
       });
 

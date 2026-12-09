@@ -149,11 +149,28 @@ describe('Despacho con Inventario (Fase 3)', () => {
     const enviado = inventario.enviados[0];
     assert.equal(enviado.id_despacho, res.guia.id);
     assert.equal(enviado.id_pedido, 10294);
-    assert.equal(enviado.id_empleado, 23);
+    assert.equal(enviado.id_empleado, RESPONSABLE.id_empleado, 'a nombre de quien emite la guía');
     assert.deepEqual(enviado.lineas, [
       { id_producto: 75192, cantidad: 1 },
       { id_producto: 10294, cantidad: 2 },
     ]);
+  });
+
+  it('el egreso va a nombre del empleado que despacha (sesión), no del operador de picking de la OT', async () => {
+    const repo = crearRepositorio(otBase({ id_operador: 90003 }));
+    await servicio(repo).emitirGuia(SOLICITUD, RESPONSABLE);
+    assert.equal(inventario.enviados[0].id_empleado, RESPONSABLE.id_empleado);
+  });
+
+  it('el reintento de stock usa al empleado que reintenta, aunque sea otro que el que emitió', async () => {
+    const repo = crearRepositorio(otBase({ id_operador: 90003 }));
+    inventario.fallarDespacho = caido();
+    const res = await servicio(repo).emitirGuia(SOLICITUD, RESPONSABLE);
+    inventario.fallarDespacho = null;
+
+    await servicio(repo).reintentarConfirmacionStock(res.guia.id, COORDINADOR);
+    assert.equal(inventario.enviados[0].id_empleado, RESPONSABLE.id_empleado, 'primer intento: quien emitió');
+    assert.equal(inventario.enviados[1].id_empleado, COORDINADOR.id_empleado, 'reintento: quien reintenta');
   });
 
   it('OT PARCIAL: se puede emitir y envía lo recolectado tal cual, incluso 0 (bug #11)', async () => {
