@@ -33,6 +33,10 @@ import {
   invalidarCache,
 } from '../api/logisticaApi';
 
+// Estados de OC que Logística puede recibir. Compras solo expone estos dos en sus vistas;
+// el resto (BORRADOR, COMPLETADA, CANCELADA) no llega a esta pantalla.
+const ESTADOS_OC_RECEPCIONABLES = ['EMITIDA', 'CON_PROBLEMAS'];
+
 type ConteoLinea = { recibida: number; danada: number; motivo: string; bodega: number | null };
 
 export const RecepcionMuelle: React.FC = () => {
@@ -92,7 +96,8 @@ export const RecepcionMuelle: React.FC = () => {
 
       // Preseleccionar la primera OC si no hay ninguna
       if (listaCompras.length > 0 && ocSeleccionadaId === null) {
-        const primeraOc = listaCompras.find((c) => c.estado !== 'RECIBIDA') || listaCompras[0];
+        const primeraOc =
+          listaCompras.find((c) => ESTADOS_OC_RECEPCIONABLES.includes(c.estado)) || listaCompras[0];
         setOcSeleccionadaId(primeraOc.id_oc);
       }
     } catch (err: any) {
@@ -460,11 +465,11 @@ export const RecepcionMuelle: React.FC = () => {
                   <div>
                     <span className="text-slate-400 block font-medium">Estado en Compras:</span>
                     <span className={`inline-block mt-0.5 px-2 py-0.5 rounded font-bold uppercase tracking-wider ${
-                      ocActual.estado === 'RECIBIDA'
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : ocActual.estado === 'PARCIAL'
+                      ocActual.estado === 'CON_PROBLEMAS'
                         ? 'bg-amber-100 text-amber-800'
-                        : 'bg-blue-100 text-blue-800'
+                        : ocActual.estado === 'EMITIDA'
+                        ? 'bg-blue-100 text-blue-800'
+                        : 'bg-slate-100 text-slate-700'
                     }`}>
                       {ocActual.estado}
                     </span>
