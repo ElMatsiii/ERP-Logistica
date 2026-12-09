@@ -20,6 +20,15 @@ export interface FiltrosTracking {
   busqueda?: string;
 }
 
+/**
+ * Quién registra una acción de la bitácora: siempre el usuario autenticado (req.usuario), nunca el body.
+ * El nombre va a log_evento_tracking.usuario_responsable (texto que leen otros módulos).
+ */
+export interface ResponsableEvento {
+  id_empleado: number;
+  nombre: string;
+}
+
 export interface EmisionGuiaData {
   guia_id: string;
   ot_id: string;
@@ -32,7 +41,8 @@ export interface EmisionGuiaData {
   peso_volumetrico_total_kg: number;
   costo_envio: number;
   estado_inicial: string;
-  usuario_responsable: string;
+  /** Usuario autenticado que emite la guía: responsable del evento inicial de la bitácora */
+  responsable: ResponsableEvento;
   bultos: Array<{
     largo_cm: number;
     alto_cm: number;
@@ -558,7 +568,7 @@ export class LogisticaRepository {
           data: {
             guia_id: data.guia_id,
             estado: data.estado_inicial,
-            usuario_responsable: data.usuario_responsable,
+            usuario_responsable: data.responsable.nombre,
             observacion: `Guía creada para OT ${data.ot_id} con tracking ${data.num_seguimiento}. Esperando que Inventario confirme el egreso de stock.`,
           },
         });
@@ -603,7 +613,7 @@ export class LogisticaRepository {
             guia_id: data.guia_id,
             estado: data.estado_inicial,
             fecha_hora: new Date().toISOString(),
-            usuario_responsable: data.usuario_responsable,
+            usuario_responsable: data.responsable.nombre,
             observacion: `Guía creada para OT ${data.ot_id} con tracking ${data.num_seguimiento}. Esperando que Inventario confirme el egreso de stock.`,
           },
         ],
@@ -734,7 +744,7 @@ export class LogisticaRepository {
   async registrarEventoTracking(
     guia_id: string,
     estado: string,
-    usuario_responsable: string,
+    responsable: ResponsableEvento,
     observacion: string
   ) {
     try {
@@ -744,7 +754,7 @@ export class LogisticaRepository {
           data: {
             guia_id,
             estado,
-            usuario_responsable,
+            usuario_responsable: responsable.nombre,
             observacion,
           },
         });
@@ -785,7 +795,7 @@ export class LogisticaRepository {
         guia_id,
         estado,
         fecha_hora: new Date().toISOString(),
-        usuario_responsable: usuario_responsable || 'M. Pizarro',
+        usuario_responsable: responsable.nombre,
         observacion,
       };
 

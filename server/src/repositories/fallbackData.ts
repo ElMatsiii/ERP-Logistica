@@ -264,7 +264,7 @@ export const mockGuias: any[] = [
     direccion: mockDirecciones[0],
     bultos: [{ id: 1, largo_cm: 53, alto_cm: 46, ancho_cm: 38, peso_real_kg: 13.2, peso_volumetrico_kg: 18.53 }],
     eventos: [
-      { id: 1, guia_id: 'GD-52301', estado: 'Preparado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 4).toISOString(), usuario_responsable: 'M. Pizarro', observacion: 'Bulto embalado con sello de seguridad LEGO' },
+      { id: 1, guia_id: 'GD-52301', estado: 'Preparado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 4).toISOString(), usuario_responsable: 'Maximo Sazo', observacion: 'Bulto embalado con sello de seguridad LEGO' },
       { id: 2, guia_id: 'GD-52301', estado: 'Despachado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 3.8).toISOString(), usuario_responsable: 'C. Gómez', observacion: 'Entregado a móvil Chilexpress ruta Norte' },
       { id: 3, guia_id: 'GD-52301', estado: 'En tránsito', fecha_hora: new Date(Date.now() - 3600000 * 24 * 3.2).toISOString(), usuario_responsable: 'Chilexpress HUB', observacion: 'Arribo a centro de distribución La Serena' },
       { id: 4, guia_id: 'GD-52301', estado: 'Entregado conforme', fecha_hora: new Date(Date.now() - 3600000 * 24 * 2.8).toISOString(), usuario_responsable: 'Conductor Chilexpress', observacion: 'Recibido por conserjería edificio, firma conforme' },
@@ -289,7 +289,7 @@ export const mockGuias: any[] = [
     direccion: mockDirecciones[1],
     bultos: [{ id: 2, largo_cm: 48, alto_cm: 37.8, ancho_cm: 18, peso_real_kg: 4.9, peso_volumetrico_kg: 7.45 }],
     eventos: [
-      { id: 5, guia_id: 'GD-52302', estado: 'Preparado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 3.5).toISOString(), usuario_responsable: 'M. Pizarro', observacion: 'Emisión de guía y verificación de contenido' },
+      { id: 5, guia_id: 'GD-52302', estado: 'Preparado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 3.5).toISOString(), usuario_responsable: 'Maximo Sazo', observacion: 'Emisión de guía y verificación de contenido' },
       { id: 6, guia_id: 'GD-52302', estado: 'Despachado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 3.1).toISOString(), usuario_responsable: 'J. Tapia', observacion: 'Carga retirada por móvil' },
       { id: 7, guia_id: 'GD-52302', estado: 'En tránsito', fecha_hora: new Date(Date.now() - 3600000 * 24 * 2.5).toISOString(), usuario_responsable: 'Chilexpress HUB', observacion: 'En reparto hacia domicilio en Coquimbo' },
       { id: 8, guia_id: 'GD-52302', estado: 'Entrega Fallida', fecha_hora: new Date(Date.now() - 3600000 * 24 * 2.1).toISOString(), usuario_responsable: 'Conductor Chilexpress', observacion: 'Primer intento fallido: Domicilio cerrado sin moradores' },
@@ -314,7 +314,7 @@ export const mockGuias: any[] = [
     direccion: mockDirecciones[2],
     bultos: [{ id: 3, largo_cm: 58.2, alto_cm: 48, ancho_cm: 17, peso_real_kg: 5.6, peso_volumetrico_kg: 11.87 }],
     eventos: [
-      { id: 9, guia_id: 'GD-52303', estado: 'Preparado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 2.8).toISOString(), usuario_responsable: 'M. Pizarro', observacion: 'Bulto con protección de esquinas rígidas' },
+      { id: 9, guia_id: 'GD-52303', estado: 'Preparado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 2.8).toISOString(), usuario_responsable: 'Maximo Sazo', observacion: 'Bulto con protección de esquinas rígidas' },
       { id: 10, guia_id: 'GD-52303', estado: 'Despachado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 2.2).toISOString(), usuario_responsable: 'L. Silva', observacion: 'Entregado a transporte Starken' },
       { id: 11, guia_id: 'GD-52303', estado: 'En tránsito', fecha_hora: new Date(Date.now() - 3600000 * 24 * 1.2).toISOString(), usuario_responsable: 'Starken HUB Ovalle', observacion: 'En transferencia hacia sucursal Vicuña' },
     ],
@@ -338,7 +338,7 @@ export const mockGuias: any[] = [
     direccion: mockDirecciones[4],
     bultos: [{ id: 4, largo_cm: 60, alto_cm: 50, ancho_cm: 40, peso_real_kg: 14.5, peso_volumetrico_kg: 24.0 }],
     eventos: [
-      { id: 12, guia_id: 'GD-52304', estado: 'Preparado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 2).toISOString(), usuario_responsable: 'M. Pizarro', observacion: 'Caja doble corrugado para Set Titanic' },
+      { id: 12, guia_id: 'GD-52304', estado: 'Preparado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 2).toISOString(), usuario_responsable: 'Maximo Sazo', observacion: 'Caja doble corrugado para Set Titanic' },
       { id: 13, guia_id: 'GD-52304', estado: 'Despachado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 1.5).toISOString(), usuario_responsable: 'C. Gómez', observacion: 'Retirado por Chilexpress en bodega central' },
     ],
   },

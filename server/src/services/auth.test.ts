@@ -48,7 +48,7 @@ describe('ELT-35 · Gestión de Usuarios y Roles (RBAC Logística y Transporte)'
   });
 
   describe('2. Usuarios y Mapeo de Identidad', () => {
-    it('contiene los perfiles de demostración (M. Pizarro, M. Sazo, N. Rojas)', () => {
+    it('contiene los perfiles de demostración (Maximiliano Pizarro, Maximo Sazo, Nicolás Rojas)', () => {
       const usuarios = authService.getUsuarios();
       assert.equal(usuarios.length, 3);
 

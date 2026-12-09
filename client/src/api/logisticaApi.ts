@@ -230,7 +230,6 @@ export async function emitirGuiaDespacho(payload: {
   transportista_id: number;
   servicio_id: number;
   bultos: BultoInput[];
-  usuario_responsable?: string;
 }): Promise<{ mensaje: string; guia: GuiaDespacho; inventario: ConfirmacionStock }> {
   const data = await solicitar<{ mensaje: string; guia: GuiaDespacho; inventario: ConfirmacionStock }>(`${API_BASE}/guias`, {
     method: 'POST',
@@ -247,14 +246,16 @@ export async function emitirGuiaDespacho(payload: {
   return data;
 }
 
-/** Vuelve a pedir a Inventario que confirme el egreso de una guía en 'Pendiente/Error de stock' */
+/**
+ * Vuelve a pedir a Inventario que confirme el egreso de una guía en 'Pendiente/Error de stock'.
+ * El responsable lo pone el servidor: es el usuario de la sesión.
+ */
 export async function reintentarStockGuia(
-  guiaId: string,
-  usuario_responsable?: string
+  guiaId: string
 ): Promise<{ mensaje: string; guia: GuiaDespacho; inventario: ConfirmacionStock }> {
   const data = await solicitar<{ mensaje: string; guia: GuiaDespacho; inventario: ConfirmacionStock }>(
     `${API_BASE}/guias/${encodeURIComponent(guiaId)}/reintentar-stock`,
-    { method: 'POST', body: { usuario_responsable }, mensajeError: 'Error al reintentar la confirmación de stock' }
+    { method: 'POST', mensajeError: 'Error al reintentar la confirmación de stock' }
   );
 
   invalidarCache('tracking');
@@ -293,7 +294,6 @@ export async function registrarEventoTracking(
   payload: {
     estado: string;
     observacion: string;
-    usuario_responsable?: string;
   }
 ): Promise<{ mensaje: string; nuevoEvento: any; guia: GuiaDespacho }> {
   const data = await solicitar<{ mensaje: string; nuevoEvento: any; guia: GuiaDespacho }>(`${API_BASE}/tracking/${guiaId}/evento`, {
