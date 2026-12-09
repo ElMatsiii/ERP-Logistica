@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import {
   OrdenCompra,
+  DetalleOrdenCompra,
   RecepcionRegistro,
   LineaRecepcionPayload,
   Empleado,
@@ -37,7 +38,19 @@ import {
 // el resto (BORRADOR, COMPLETADA, CANCELADA) no llega a esta pantalla.
 const ESTADOS_OC_RECEPCIONABLES = ['EMITIDA', 'CON_PROBLEMAS'];
 
+// La OC sigue en la vista hasta que Compras sincroniza (cada 5 minutos) y la pasa a COMPLETADA
+const MENSAJE_TODO_RECIBIDO =
+  'Se recibió todo lo pedido. Compras cerrará la OC en su próxima sincronización.';
+
 type ConteoLinea = { recibida: number; danada: number; motivo: string; bodega: number | null };
+
+// Lo que falta recibir del producto, según la vista de Compras (L4 de docs/integracion-compras.md):
+// pendiente = pedida − Σ(recibida − dañada) de las recepciones anteriores, mínimo 0.
+// Es el tope de esta entrega: el servidor valida contra este mismo valor.
+const pendienteDe = (d: DetalleOrdenCompra): number => Math.max(0, Number(d.cantidad_pendiente) || 0);
+
+// Número de OC que trae la guía del proveedor (OC-2026-00014). Si faltara, se usa el id.
+const etiquetaOc = (oc: Pick<OrdenCompra, 'id_oc' | 'folio'>): string => oc.folio || `OC-${oc.id_oc}`;
 
 export const RecepcionMuelle: React.FC = () => {
   // Estados para datos
@@ -141,7 +154,7 @@ export const RecepcionMuelle: React.FC = () => {
       const inicial: Record<number, ConteoLinea> = {};
       oc.detalles.forEach((d) => {
         inicial[d.id_producto] = {
-          recibida: d.cantidad_esperada, // Por defecto propone recibir todo conforme
+          recibida: pendienteDe(d), // Por defecto propone recibir conforme todo lo que falta
           danada: 0,
           motivo: '',
           bodega: bodegas[0]?.id_bodega ?? null, // Por defecto, la primera bodega de Inventario
@@ -168,12 +181,12 @@ export const RecepcionMuelle: React.FC = () => {
     setErrorRecepcion(null);
   };
 
-  // Botón rápido para marcar línea 100% recibida sin daños
-  const handleRecibirTodo = (id_producto: number, cantidadEsperada: number) => {
+  // Botón rápido para marcar como recibido sin daños todo lo pendiente de la línea
+  const handleRecibirTodo = (id_producto: number, cantidadPendiente: number) => {
     setConteoLineas((prev) => ({
       ...prev,
       [id_producto]: {
-        recibida: cantidadEsperada,
+        recibida: cantidadPendiente,
         danada: 0,
         motivo: '',
         bodega: prev[id_producto]?.bodega ?? bodegas[0]?.id_bodega ?? null,
@@ -181,43 +194,51 @@ export const RecepcionMuelle: React.FC = () => {
     }));
   };
 
+  // Productos que todavía admiten recepción. Los de pendiente 0 ya llegaron completos: no se
+  // cuentan, no se validan y no se envían.
+  const detallesPendientes = (ocActual?.detalles ?? []).filter((d) => pendienteDe(d) > 0);
+  const todoRecibido = !!ocActual && (ocActual.detalles?.length ?? 0) > 0 && detallesPendientes.length === 0;
+
   // Totales calculados en tiempo real
-  let totalEsperado = 0;
+  let totalPendiente = 0;
   let totalRecibido = 0;
   let totalDanado = 0;
   let tieneErroresValidacion = false;
   let mensajeErrorValidacion = '';
 
-  if (ocActual && ocActual.detalles) {
-    ocActual.detalles.forEach((d) => {
-      const c = conteoLineas[d.id_producto] || { recibida: 0, danada: 0, motivo: '', bodega: null };
-      totalEsperado += d.cantidad_esperada;
-      totalRecibido += Number(c.recibida) || 0;
-      totalDanado += Number(c.danada) || 0;
+  detallesPendientes.forEach((d) => {
+    const pendiente = pendienteDe(d);
+    const c = conteoLineas[d.id_producto] || { recibida: 0, danada: 0, motivo: '', bodega: null };
+    totalPendiente += pendiente;
+    totalRecibido += Number(c.recibida) || 0;
+    totalDanado += Number(c.danada) || 0;
 
-      if (Number(c.recibida) < 0 || Number(c.danada) < 0) {
-        tieneErroresValidacion = true;
-        mensajeErrorValidacion = 'Las cantidades no pueden ser valores negativos.';
-      } else if (Number(c.danada) > Number(c.recibida)) {
-        tieneErroresValidacion = true;
-        mensajeErrorValidacion = `En el set #${d.id_producto}, las unidades dañadas (${c.danada}) no pueden superar a las recibidas (${c.recibida}).`;
-      } else if (Number(c.recibida) > d.cantidad_esperada) {
-        tieneErroresValidacion = true;
-        mensajeErrorValidacion = `En el set #${d.id_producto}, la cantidad recibida (${c.recibida}) supera lo esperado en la OC (${d.cantidad_esperada}).`;
-      } else if (Number(c.recibida) - Number(c.danada) > 0 && !c.bodega) {
-        tieneErroresValidacion = true;
-        mensajeErrorValidacion = `Seleccione la bodega de ingreso del set #${d.id_producto}.`;
-      }
-    });
-  }
+    if (Number(c.recibida) < 0 || Number(c.danada) < 0) {
+      tieneErroresValidacion = true;
+      mensajeErrorValidacion = 'Las cantidades no pueden ser valores negativos.';
+    } else if (Number(c.danada) > Number(c.recibida)) {
+      tieneErroresValidacion = true;
+      mensajeErrorValidacion = `En el set #${d.id_producto}, las unidades dañadas (${c.danada}) no pueden superar a las recibidas (${c.recibida}).`;
+    } else if (Number(c.recibida) > pendiente) {
+      tieneErroresValidacion = true;
+      mensajeErrorValidacion = `En el set #${d.id_producto}, la cantidad recibida (${c.recibida}) supera lo pendiente de la OC (${pendiente}).`;
+    } else if (Number(c.recibida) - Number(c.danada) > 0 && !c.bodega) {
+      tieneErroresValidacion = true;
+      mensajeErrorValidacion = `Seleccione la bodega de ingreso del set #${d.id_producto}.`;
+    }
+  });
 
   const totalAptoInventario = Math.max(0, totalRecibido - totalDanado);
-  const esConforme100 = totalRecibido === totalEsperado && totalDanado === 0;
-  const esParcial = totalRecibido < totalEsperado;
+  const esConforme100 = totalRecibido === totalPendiente && totalDanado === 0;
 
   // Ejecutar confirmación de recepción en muelle
   const handleConfirmarRecepcion = async () => {
     if (!ocActual) return;
+
+    if (todoRecibido) {
+      setErrorRecepcion(MENSAJE_TODO_RECIBIDO);
+      return;
+    }
 
     if (totalRecibido <= 0) {
       setErrorRecepcion('Debe registrar al menos una unidad recibida para confirmar la recepción.');
@@ -243,12 +264,14 @@ export const RecepcionMuelle: React.FC = () => {
       setRegistrando(true);
       setErrorRecepcion(null);
 
-      const lineasPayload: LineaRecepcionPayload[] = ocActual.detalles.map((d) => {
+      // Solo productos con pendiente. cantidad_esperada la exige el tipo, pero el servidor la
+      // ignora y valida contra el pendiente de la vista de Compras; se envía el pendiente.
+      const lineasPayload: LineaRecepcionPayload[] = detallesPendientes.map((d) => {
         const c = conteoLineas[d.id_producto] || { recibida: 0, danada: 0, motivo: '', bodega: null };
         return {
           id_producto: d.id_producto,
           id_bodega: c.bodega,
-          cantidad_esperada: d.cantidad_esperada,
+          cantidad_esperada: pendienteDe(d),
           cantidad_recibida: Number(c.recibida) || 0,
           cantidad_danada: Number(c.danada) || 0,
           motivo_dano: c.motivo || null,
@@ -439,7 +462,7 @@ export const RecepcionMuelle: React.FC = () => {
                 >
                   {compras.map((c) => (
                     <option key={c.id_oc} value={c.id_oc}>
-                      OC-{c.id_oc} · {c.proveedor} ({c.detalles?.length || 0} sets LEGO) — [{c.estado}]
+                      {etiquetaOc(c)} · {c.proveedor} ({c.detalles?.length || 0} sets LEGO) — [{c.estado}]
                     </option>
                   ))}
                 </select>
@@ -447,7 +470,14 @@ export const RecepcionMuelle: React.FC = () => {
 
               {/* Ficha informativa de la OC seleccionada */}
               {ocActual && (
-                <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 text-xs">
+                  <div>
+                    <span className="text-slate-400 block font-medium">Orden de Compra:</span>
+                    <span className="font-bold font-mono text-slate-800 flex items-center mt-0.5">
+                      <ClipboardList className="w-3.5 h-3.5 mr-1 text-[#e52521]" />
+                      {etiquetaOc(ocActual)}
+                    </span>
+                  </div>
                   <div>
                     <span className="text-slate-400 block font-medium">Proveedor:</span>
                     <span className="font-bold text-slate-800 flex items-center mt-0.5">
@@ -518,11 +548,74 @@ export const RecepcionMuelle: React.FC = () => {
 
               {/* Lista de productos */}
               <div className="space-y-4">
-                {ocActual?.detalles?.map((det, index) => {
-                  const conteo = conteoLineas[det.id_producto] || { recibida: det.cantidad_esperada, danada: 0, motivo: '', bodega: null };
+                {ocActual?.detalles?.map((det) => {
+                  const pendiente = pendienteDe(det);
+                  const completo = pendiente === 0;
+                  const recibidasAntes = Number(det.cantidad_recibida) || 0;
+                  const aptasAntes = Number(det.cantidad_apta) || 0;
+                  const danadasAntes = Number(det.cantidad_danada) || 0;
+
+                  // Cabecera común: nombre, SKU, "Pendientes: N de M" y lo que ya llegó
+                  const cabeceraProducto = (
+                    <div className="flex items-center space-x-3">
+                      <div className={`w-9 h-9 rounded-lg flex items-center justify-center font-bold text-xs shadow-sm ${
+                        completo ? 'bg-slate-300 text-white' : 'bg-[#e52521] text-white'
+                      }`}>
+                        <Package className={`w-5 h-5 ${completo ? 'text-white' : 'text-amber-300'}`} />
+                      </div>
+                      <div>
+                        <p className="text-sm font-bold text-slate-900">
+                          {det.nombre_producto || `Set LEGO #${det.id_producto}`}
+                        </p>
+                        <p className="text-xs text-slate-500 font-mono">
+                          SKU: {det.sku || 'sin dato en Inventario'} · Peso unit: {det.peso_unitario_kg != null ? `${det.peso_unitario_kg} kg` : 'sin dato'}
+                        </p>
+                        {recibidasAntes > 0 && (
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            En recepciones anteriores llegaron{' '}
+                            <strong className="text-emerald-700">{aptasAntes} aptas</strong>
+                            {' '}y{' '}
+                            <strong className={danadasAntes > 0 ? 'text-red-700' : 'text-slate-600'}>
+                              {danadasAntes} dañadas
+                            </strong>
+                            .
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                  const etiquetaPendientes = (
+                    <span className="text-xs bg-slate-200 text-slate-700 font-bold px-2 py-0.5 rounded whitespace-nowrap">
+                      Pendientes: {pendiente} de {det.cantidad_esperada}
+                    </span>
+                  );
+
+                  // Producto ya recibido completo: atenuado, sin inputs y fuera del envío
+                  if (completo) {
+                    return (
+                      <div
+                        key={det.id_producto}
+                        className="p-4 rounded-xl border border-slate-200 bg-slate-50 opacity-60"
+                        aria-disabled="true"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          {cabeceraProducto}
+                          <div className="flex items-center space-x-2">
+                            {etiquetaPendientes}
+                            <span className="text-xs bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded flex items-center whitespace-nowrap">
+                              <CheckCircle className="w-3.5 h-3.5 mr-1" />
+                              Recibido completo
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  const conteo = conteoLineas[det.id_producto] || { recibida: pendiente, danada: 0, motivo: '', bodega: null };
                   const aptas = Math.max(0, (Number(conteo.recibida) || 0) - (Number(conteo.danada) || 0));
                   const hayDano = Number(conteo.danada) > 0;
-                  const hayFaltante = Number(conteo.recibida) < det.cantidad_esperada;
+                  const hayFaltante = Number(conteo.recibida) < pendiente;
 
                   return (
                     <div
@@ -537,28 +630,13 @@ export const RecepcionMuelle: React.FC = () => {
                     >
                       {/* Cabecera del set LEGO */}
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3 pb-2 border-b border-slate-200/60">
-                        <div className="flex items-center space-x-3">
-                          {/* Ícono bloque LEGO */}
-                          <div className="w-9 h-9 rounded-lg bg-[#e52521] text-white flex items-center justify-center font-bold text-xs shadow-sm">
-                            <Package className="w-5 h-5 text-amber-300" />
-                          </div>
-                          <div>
-                            <p className="text-sm font-bold text-slate-900">
-                              {det.nombre_producto || `Set LEGO #${det.id_producto}`}
-                            </p>
-                            <p className="text-xs text-slate-500 font-mono">
-                              SKU: {det.sku || 'sin dato en Inventario'} · Peso unit: {det.peso_unitario_kg != null ? `${det.peso_unitario_kg} kg` : 'sin dato'}
-                            </p>
-                          </div>
-                        </div>
+                        {cabeceraProducto}
 
                         <div className="flex items-center space-x-2">
-                          <span className="text-xs bg-slate-200 text-slate-700 font-bold px-2 py-0.5 rounded">
-                            Esperadas: {det.cantidad_esperada} un.
-                          </span>
+                          {etiquetaPendientes}
                           <button
                             type="button"
-                            onClick={() => handleRecibirTodo(det.id_producto, det.cantidad_esperada)}
+                            onClick={() => handleRecibirTodo(det.id_producto, pendiente)}
                             className="text-xs font-semibold text-[#e52521] hover:underline"
                           >
                             Recibir todo conforme
@@ -576,7 +654,7 @@ export const RecepcionMuelle: React.FC = () => {
                           <input
                             type="number"
                             min="0"
-                            max={det.cantidad_esperada}
+                            max={pendiente}
                             value={conteo.recibida}
                             onChange={(e) =>
                               handleCambioConteo(det.id_producto, 'recibida', Math.max(0, parseInt(e.target.value) || 0))
@@ -770,8 +848,8 @@ export const RecepcionMuelle: React.FC = () => {
 
               <div className="space-y-2.5 py-3 border-y border-slate-100 text-xs">
                 <div className="flex justify-between text-slate-600">
-                  <span className="font-medium">Sets solicitados en OC:</span>
-                  <span className="font-bold text-slate-900 font-mono">{totalEsperado} un.</span>
+                  <span className="font-medium">Sets pendientes de la OC:</span>
+                  <span className="font-bold text-slate-900 font-mono">{totalPendiente} un.</span>
                 </div>
                 <div className="flex justify-between text-slate-600">
                   <span className="font-medium">Sets efectivamente descargados:</span>
@@ -792,7 +870,12 @@ export const RecepcionMuelle: React.FC = () => {
 
               {/* Mensaje de estado preliminar */}
               <div className="mt-4">
-                {tieneErroresValidacion ? (
+                {todoRecibido ? (
+                  <div className="p-3 rounded-xl text-xs font-semibold flex items-start space-x-2 bg-emerald-50 border border-emerald-200 text-emerald-800">
+                    <CheckCircle className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
+                    <span>{MENSAJE_TODO_RECIBIDO}</span>
+                  </div>
+                ) : tieneErroresValidacion ? (
                   <div className="p-3 rounded-xl text-xs font-semibold flex items-start space-x-2 bg-red-50 border border-red-200 text-red-800">
                     <XCircle className="w-4 h-4 text-red-600 flex-shrink-0 mt-0.5" />
                     <span>{mensajeErrorValidacion}</span>
@@ -823,7 +906,7 @@ export const RecepcionMuelle: React.FC = () => {
               <button
                 type="button"
                 onClick={handleConfirmarRecepcion}
-                disabled={registrando || tieneErroresValidacion || totalRecibido <= 0 || !receptorId || !guiaProveedor.trim()}
+                disabled={registrando || todoRecibido || tieneErroresValidacion || totalRecibido <= 0 || !receptorId || !guiaProveedor.trim()}
                 className="mt-6 w-full py-3.5 px-4 rounded-xl bg-[#e52521] hover:bg-red-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none disabled:cursor-not-allowed font-bold text-sm tracking-wide text-white shadow-md transition-all flex items-center justify-center space-x-2 hover:shadow-lg active:scale-[0.98]"
               >
                 {registrando ? (
@@ -893,6 +976,7 @@ export const RecepcionMuelle: React.FC = () => {
                         REC-00{rec.id}
                       </td>
                       <td className="py-3 px-4 font-bold text-slate-900">
+                        {/* Las OC completadas salen de la vista de Compras y no traen folio: se muestra el id */}
                         OC-{rec.id_oc}
                       </td>
                       <td className="py-3 px-4 text-slate-700">
