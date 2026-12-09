@@ -108,13 +108,18 @@ describe('Cubicación con el maestro de Inventario (Fase 5)', () => {
   });
 
   it('las OC muestran SKU, nombre y peso de Inventario; sin dato queda null (no 2.0 kg)', async () => {
+    // Forma de las vistas compras.v_oc_recepcion / v_oc_recepcion_detalle, con el saldo de cada línea
     const ocs = [
       {
         id_oc: 1,
+        folio: 'OC-2026-00001',
         proveedor: 'LEGO',
+        rut_nit: '76123456-0',
+        estado: 'CON_PROBLEMAS',
+        fecha_ultima_recepcion: '2026-11-20',
         detalles: [
-          { id: 1, id_oc: 1, id_producto: 112, cantidad_esperada: 5 },
-          { id: 2, id_oc: 1, id_producto: 99999, cantidad_esperada: 1 },
+          { id: 1, id_oc: 1, id_producto: 112, cantidad_esperada: 5, cantidad_recibida: 4, cantidad_danada: 1, cantidad_apta: 3, cantidad_pendiente: 2 },
+          { id: 2, id_oc: 1, id_producto: 99999, cantidad_esperada: 1, cantidad_recibida: 0, cantidad_danada: 0, cantidad_apta: 0, cantidad_pendiente: 1 },
         ],
       },
     ];
@@ -125,6 +130,17 @@ describe('Cubicación con el maestro de Inventario (Fase 5)', () => {
       [
         [112, '10294-1', 'Titanic', 10.2],
         [99999, null, 'Producto #99999', null],
+      ]
+    );
+    // Folio, RUT, fecha y saldo de la vista llegan intactos al cliente
+    assert.equal(oc.folio, 'OC-2026-00001');
+    assert.equal(oc.rut_nit, '76123456-0');
+    assert.equal(oc.fecha_ultima_recepcion, '2026-11-20');
+    assert.deepEqual(
+      oc.detalles.map((d: any) => [d.cantidad_esperada, d.cantidad_recibida, d.cantidad_danada, d.cantidad_apta, d.cantidad_pendiente]),
+      [
+        [5, 4, 1, 3, 2],
+        [1, 0, 0, 0, 1],
       ]
     );
   });

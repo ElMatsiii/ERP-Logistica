@@ -24,10 +24,10 @@ function crearRepositorio() {
     fallarGuardado: null as Error | null,
     /** Base caída para las lecturas de OC: con respaldo responde la OC de ejemplo, sin respaldo falla */
     baseCaida: false,
-    // OC como las devuelve compras.compras_oc (estado y productos los valida también Inventario)
+    // OC como las devuelve la vista compras.v_oc_recepcion: solo EMITIDA o CON_PROBLEMAS.
+    // Una OC COMPLETADA o CANCELADA existe en Compras pero no aparece aquí (getCompraById → null).
     ocs: new Map<number, any>([
-      [1, { id_oc: 1, id_proveedor: 4, proveedor: 'LEGO System A/S', estado: 'EMITIDA', detalles: [{ id_producto: 75192 }, { id_producto: 75288 }] }],
-      [2, { id_oc: 2, id_proveedor: 4, proveedor: 'LEGO System A/S', estado: 'COMPLETADA', detalles: [{ id_producto: 75192 }] }],
+      [1, { id_oc: 1, folio: 'OC-2026-00001', id_proveedor: 4, proveedor: 'LEGO System A/S', estado: 'EMITIDA', detalles: [{ id_producto: 75192 }, { id_producto: 75288 }] }],
     ]),
     async getCompraById(id: number, { respaldoEnMemoria = true }: { respaldoEnMemoria?: boolean } = {}) {
       if (repo.baseCaida && !respaldoEnMemoria) throw errorSinBase();
@@ -208,16 +208,29 @@ describe('Recepción en muelle con Inventario (Fase 4)', () => {
   });
 
   it('rechaza una OC que no existe en Compras', async () => {
-    await esperarError(servicio().registrarRecepcion({ ...SOLICITUD(), id_oc: 9999 }), 404, /no existe/);
+    await esperarError(
+      servicio().registrarRecepcion({ ...SOLICITUD(), id_oc: 9999 }),
+      404,
+      /^La OC #9999 no existe o no admite recepciones\.$/
+    );
     assert.equal(inventario.enviados.length, 0);
   });
 
-  it('rechaza una OC de Compras que no está EMITIDA ni CON_PROBLEMAS (como Inventario)', async () => {
+  it('rechaza con 404 una OC que no está en la vista de Compras (COMPLETADA, CANCELADA, BORRADOR)', async () => {
+    // La OC 2 existe en Compras pero está COMPLETADA: la vista no la muestra y no se llama a Inventario
     const solicitud = { ...SOLICITUD(), id_oc: 2 };
     solicitud.lineas = [solicitud.lineas[0]];
-    await esperarError(servicio().registrarRecepcion(solicitud), 409, /COMPLETADA en Compras/);
+    await esperarError(
+      servicio().registrarRecepcion(solicitud),
+      404,
+      /^La OC #2 no existe o no admite recepciones\.$/
+    );
     assert.equal(inventario.enviados.length, 0);
     assert.equal(repo.actas.length, 0);
+  });
+
+  it('GET de una OC fuera de la vista responde 404 con el mismo mensaje', async () => {
+    await esperarError(servicio().getCompraById(2), 404, /^La OC #2 no existe o no admite recepciones\.$/);
   });
 
   it('rechaza un producto que no pertenece a la OC', async () => {

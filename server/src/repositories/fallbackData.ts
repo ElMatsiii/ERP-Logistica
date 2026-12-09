@@ -349,67 +349,106 @@ export const mockInvMov: any[] = [
   { id: 2, id_producto: 12, tipo: 'SALIDA', cantidad: 1, referencia_origen: 'GD-52302 / OT-4092', fecha: new Date().toISOString() },
 ];
 
-// Copia de OC reales de Compras (compras.compras_oc) que admiten recepción, para trabajar sin BD.
+// OC en la forma de las vistas de Compras (compras.v_oc_recepcion y v_oc_recepcion_detalle), para
+// trabajar sin BD. Solo EMITIDA o CON_PROBLEMAS, como las vistas. Saldo por línea:
+// apta = recibida − dañada; pendiente = max(esperada − apta, 0), sumando todas las recepciones.
 // SKU, nombre y peso los completa el servicio desde Inventario.
+/** Línea de OC sin recepciones previas: todo pendiente */
+const lineaSinRecepcion = (id: number, id_oc: number, id_producto: number, sku: string, nombre_producto: string, cantidad_esperada: number) => ({
+  id,
+  id_oc,
+  id_producto,
+  sku,
+  nombre_producto,
+  cantidad_esperada,
+  cantidad_recibida: 0,
+  cantidad_danada: 0,
+  cantidad_apta: 0,
+  cantidad_pendiente: cantidad_esperada,
+});
+
 export const mockComprasOc: any[] = [
   {
     id_oc: 11,
+    folio: 'OC-2026-00011',
     id_proveedor: 4,
     proveedor: 'Comercial Ladrillos de Colores SpA',
+    rut_nit: '76482913-1',
     estado: 'EMITIDA',
     fecha_emision: '2026-10-20T15:00:00Z',
     fecha_entrega_esperada: '2026-10-30T00:00:00Z',
+    fecha_ultima_recepcion: null,
     detalles: [
-      { id: 19, id_oc: 11, id_producto: 17, sku: '75309-1', nombre_producto: 'Republic Gunship', cantidad_esperada: 3 },
-      { id: 20, id_oc: 11, id_producto: 37, sku: '76215-1', nombre_producto: 'Black Panther', cantidad_esperada: 6 },
+      lineaSinRecepcion(19, 11, 17, '75309-1', 'Republic Gunship', 3),
+      lineaSinRecepcion(20, 11, 37, '76215-1', 'Black Panther', 6),
     ],
   },
   {
     id_oc: 8,
+    folio: 'OC-2026-00008',
     id_proveedor: 6,
     proveedor: 'Importaciones Galaxia Ltda.',
+    rut_nit: '77105348-3',
     estado: 'EMITIDA',
     fecha_emision: '2026-10-08T19:00:00Z',
     fecha_entrega_esperada: '2026-11-10T00:00:00Z',
+    fecha_ultima_recepcion: null,
     detalles: [
-      { id: 15, id_oc: 8, id_producto: 32, sku: '76210-1', nombre_producto: 'Hulkbuster', cantidad_esperada: 4 },
-      { id: 16, id_oc: 8, id_producto: 34, sku: '76262-1', nombre_producto: "Captain America's Shield", cantidad_esperada: 5 },
+      lineaSinRecepcion(15, 8, 32, '76210-1', 'Hulkbuster', 4),
+      lineaSinRecepcion(16, 8, 34, '76262-1', "Captain America's Shield", 5),
     ],
   },
   {
     id_oc: 6,
+    folio: 'OC-2026-00006',
     id_proveedor: 5,
     proveedor: 'Toy Logistics Chile SpA',
+    rut_nit: '76930271-9',
     estado: 'EMITIDA',
     fecha_emision: '2026-09-28T18:00:00Z',
     fecha_entrega_esperada: '2026-11-05T00:00:00Z',
+    fecha_ultima_recepcion: null,
     detalles: [
-      { id: 11, id_oc: 6, id_producto: 3, sku: '60470-1', nombre_producto: 'Explorer Train', cantidad_esperada: 6 },
-      { id: 12, id_oc: 6, id_producto: 9, sku: '60336-1', nombre_producto: 'Freight Train', cantidad_esperada: 6 },
+      lineaSinRecepcion(11, 6, 3, '60470-1', 'Explorer Train', 6),
+      lineaSinRecepcion(12, 6, 9, '60336-1', 'Freight Train', 6),
     ],
   },
   {
     id_oc: 4,
+    folio: 'OC-2026-00004',
     id_proveedor: 4,
     proveedor: 'Comercial Ladrillos de Colores SpA',
+    rut_nit: '76482913-1',
     estado: 'EMITIDA',
     fecha_emision: '2026-09-17T15:00:00Z',
     fecha_entrega_esperada: '2026-10-10T00:00:00Z',
+    fecha_ultima_recepcion: null,
     detalles: [
-      { id: 7, id_oc: 4, id_producto: 31, sku: '76269-1', nombre_producto: 'Avengers Tower', cantidad_esperada: 3 },
-      { id: 8, id_oc: 4, id_producto: 33, sku: '76178-1', nombre_producto: 'Daily Bugle', cantidad_esperada: 4 },
+      lineaSinRecepcion(7, 4, 31, '76269-1', 'Avengers Tower', 3),
+      lineaSinRecepcion(8, 4, 33, '76178-1', 'Daily Bugle', 4),
     ],
   },
+  // Ya tuvo una entrega (acta 2 de mockRecepciones) con 2 unidades dañadas: Compras la dejó en
+  // CON_PROBLEMAS y todavía faltan 2 del producto 21. El producto 23 está completo (pendiente 0).
   {
     id_oc: 3,
+    folio: 'OC-2026-00003',
     id_proveedor: 3,
     proveedor: 'Juguetes Mayoristas del Norte S.A.',
+    rut_nit: '96547120-0',
     estado: 'CON_PROBLEMAS',
     fecha_emision: '2026-09-10T18:00:00Z',
     fecha_entrega_esperada: '2026-09-22T00:00:00Z',
+    fecha_ultima_recepcion: '2026-09-24',
     detalles: [
-      { id: 5, id_oc: 3, id_producto: 21, sku: '42639-1', nombre_producto: "Andrea's Modern Mansion", cantidad_esperada: 5 },
-      { id: 6, id_oc: 3, id_producto: 23, sku: '41732-1', nombre_producto: 'Downtown Flower and Design Stores', cantidad_esperada: 6 },
+      {
+        id: 5, id_oc: 3, id_producto: 21, sku: '42639-1', nombre_producto: "Andrea's Modern Mansion",
+        cantidad_esperada: 5, cantidad_recibida: 5, cantidad_danada: 2, cantidad_apta: 3, cantidad_pendiente: 2,
+      },
+      {
+        id: 6, id_oc: 3, id_producto: 23, sku: '41732-1', nombre_producto: 'Downtown Flower and Design Stores',
+        cantidad_esperada: 6, cantidad_recibida: 6, cantidad_danada: 0, cantidad_apta: 6, cantidad_pendiente: 0,
+      },
     ],
   },
 ];
@@ -428,6 +467,23 @@ export const mockRecepciones: any[] = [
     proveedor: 'Importadora Brick Andes Ltda.',
     detalles: [
       { id: 1, recepcion_id: 1, id_producto: 18, sku: '75290-1', nombre_producto: 'Mos Eisley Cantina', cantidad_esperada: 4, cantidad_recibida: 4, cantidad_danada: 0, motivo_dano: null },
+    ],
+  },
+  {
+    // Primera entrega de la OC 3 (ver mockComprasOc): de ahí sale su saldo pendiente
+    id: 2,
+    id_oc: 3,
+    id_proveedor: 3,
+    nro_guia_proveedor: 'GP-3-1',
+    id_empleado_receptor: 23,
+    nombre_empleado: 'Maximo Sazo',
+    fecha_recepcion: '2026-09-24T14:30:00Z',
+    estado: 'CON_OBSERVACIONES',
+    observacion: "Dos cajas de Andrea's Modern Mansion llegaron aplastadas.",
+    proveedor: 'Juguetes Mayoristas del Norte S.A.',
+    detalles: [
+      { id: 2, recepcion_id: 2, id_producto: 21, sku: '42639-1', nombre_producto: "Andrea's Modern Mansion", cantidad_esperada: 5, cantidad_recibida: 5, cantidad_danada: 2, motivo_dano: 'Caja aplastada' },
+      { id: 3, recepcion_id: 2, id_producto: 23, sku: '41732-1', nombre_producto: 'Downtown Flower and Design Stores', cantidad_esperada: 6, cantidad_recibida: 6, cantidad_danada: 0, motivo_dano: null },
     ],
   },
 ];

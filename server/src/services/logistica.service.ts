@@ -4,7 +4,6 @@ import {
   EmisionGuiaData,
   RecepcionData,
   ResponsableEvento,
-  ESTADOS_OC_RECEPCIONABLES,
   esErrorDeConexion,
 } from '../repositories/logistica.repository.js';
 import {
@@ -35,6 +34,12 @@ export const ESTADO_PENDIENTE_STOCK = 'Pendiente de stock';
 export const ESTADO_ERROR_STOCK = 'Error de stock';
 export const ESTADO_PREPARADO = 'Preparado';
 const ESTADOS_STOCK = [ESTADO_PENDIENTE_STOCK, ESTADO_ERROR_STOCK];
+
+/**
+ * Las vistas de Compras solo muestran OC EMITIDA o CON_PROBLEMAS: una OC que no aparece puede
+ * no existir o estar en otro estado (COMPLETADA, CANCELADA, BORRADOR). Respuesta 404.
+ */
+const mensajeOcNoRecepcionable = (idOc: number) => `La OC #${idOc} no existe o no admite recepciones.`;
 
 /** Resultado de pedirle a Inventario que confirme el egreso de una guía */
 export interface ConfirmacionStock {
@@ -784,12 +789,13 @@ export class LogisticaService {
   }
 
   /**
-   * Obtiene el detalle de una orden de compra por su ID.
+   * Obtiene el detalle de una orden de compra por su ID. Solo la encuentra si admite recepciones
+   * (EMITIDA o CON_PROBLEMAS): las vistas de Compras no muestran las demás.
    */
   async getCompraById(id: number) {
     const oc = await this.repository.getCompraById(id);
     if (!oc) {
-      throw new ValidationError(`La orden de compra ${id} no existe`, 404);
+      throw new ValidationError(mensajeOcNoRecepcionable(id), 404);
     }
     const [completa] = await this.completarOrdenesCompra([oc]);
     return completa;
@@ -839,20 +845,14 @@ export class LogisticaService {
         503
       );
     }
+    // La vista de Compras solo muestra OC EMITIDA o CON_PROBLEMAS: si no está, no existe o no admite
+    // recepciones (la misma regla que aplica Inventario).
     if (!oc) {
-      throw new ValidationError(`La orden de compra #${input.id_oc} no existe.`, 404);
+      throw new ValidationError(mensajeOcNoRecepcionable(input.id_oc), 404);
     }
     const idProveedor = Number((oc as { id_proveedor?: number }).id_proveedor);
     if (!Number.isInteger(idProveedor) || idProveedor <= 0) {
       throw new ValidationError(`La orden de compra #${input.id_oc} no tiene un proveedor asociado.`, 422);
-    }
-    // Mismas reglas que aplica Inventario: así el usuario ve el motivo antes de llamar a su API
-    const estadoOc = String((oc as { estado?: string }).estado ?? '');
-    if (!(ESTADOS_OC_RECEPCIONABLES as readonly string[]).includes(estadoOc)) {
-      throw new ValidationError(
-        `La orden de compra #${input.id_oc} está ${estadoOc || 'sin estado'} en Compras y no admite recepciones (solo ${ESTADOS_OC_RECEPCIONABLES.join(' o ')}).`,
-        409
-      );
     }
     const productosOc = new Set(
       ((oc as { detalles?: Array<{ id_producto: number }> }).detalles ?? []).map((d) => Number(d.id_producto))
