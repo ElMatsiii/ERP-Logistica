@@ -1,17 +1,26 @@
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 import { LogisticaController } from '../controllers/logistica.controller.js';
-import { identificarUsuario, requerirPermiso } from '../middleware/auth.middleware.js';
+import { requerirPermiso } from '../middleware/auth.middleware.js';
 import { createAuthRouter } from './auth.routes.js';
+import type { ModoAuth } from '../config/auth.config.js';
 
-export function createLogisticaRouter(controller?: LogisticaController): Router {
+export interface OpcionesLogisticaRouter {
+  /** Middleware de autenticación (crearAutenticar). Obligatorio: no hay rutas sin identificación. */
+  autenticar: RequestHandler;
+  /** AUTH_MODO: el selector de usuarios simulados solo existe en 'simulado' */
+  modoAuth: ModoAuth;
+  controller?: LogisticaController;
+}
+
+export function createLogisticaRouter(opciones: OpcionesLogisticaRouter): Router {
   const router = Router();
-  const ctrl = controller || new LogisticaController();
+  const ctrl = opciones.controller || new LogisticaController();
 
-  // Middleware global de identificación de usuario y roles
-  router.use(identificarUsuario);
+  // Todas las rutas de logística exigen un usuario autenticado (sin usuario por defecto)
+  router.use(opciones.autenticar);
 
   // Sub-router de autenticación y gestión de roles
-  router.use('/auth', createAuthRouter());
+  router.use('/auth', createAuthRouter({ modo: opciones.modoAuth }));
 
   // 1. Pedidos disponibles y estado de picking
   router.get('/pedidos-pendientes', ctrl.getPedidosPendientes);
@@ -47,9 +56,15 @@ export function createLogisticaRouter(controller?: LogisticaController): Router 
   router.post('/recepciones', requerirPermiso('RECEPCION_MUELLE'), ctrl.registrarRecepcion);
   router.get('/recepciones', ctrl.getHistorialRecepciones);
 
-  // Auxiliares de recepción: receptores (RRHH) y bodegas de ingreso (Inventario)
-  router.get('/empleados', ctrl.getEmpleados);
+  // Auxiliares de recepción: receptores (RRHH: LOG_RECEPCION o LOG_COORDINADOR) y bodegas de ingreso (Inventario)
+  router.get('/receptores', ctrl.getReceptores);
   router.get('/bodegas', ctrl.getBodegas);
+
+  // Empleados activos de RRHH (todos, consulta del PR #11). El selector de receptor usa /receptores
+  router.get('/empleados', ctrl.getEmpleados);
+
+  // Operadores de OT según RRHH (rol de despacho o coordinación); ?disponibles=true excluye ausentes hoy
+  router.get('/operadores', ctrl.getOperadores);
 
   // 8. Estado de la integración con Inventario (modo real o simulado, y si responde)
   router.get('/integraciones/inventario', ctrl.getEstadoInventario);

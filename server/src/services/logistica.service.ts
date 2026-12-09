@@ -3,6 +3,7 @@ import {
   FiltrosTracking,
   EmisionGuiaData,
   RecepcionData,
+  ResponsableEvento,
   ESTADOS_OC_RECEPCIONABLES,
 } from '../repositories/logistica.repository.js';
 import {
@@ -22,6 +23,11 @@ import {
   type ClienteInventario,
   type LineaDespachoInventario,
 } from '../integrations/inventario/index.js';
+import { ValidationError } from './errores.js';
+import { OperadoresService } from './operadores.service.js';
+
+// ValidationError vive en services/errores.ts; se re-exporta para no cambiar las importaciones existentes
+export { ValidationError };
 
 /** Estados que asigna el sistema mientras Inventario confirma el egreso de stock */
 export const ESTADO_PENDIENTE_STOCK = 'Pendiente de stock';
@@ -39,14 +45,6 @@ export interface ConfirmacionStock {
   reintentable?: boolean;
 }
 
-export class ValidationError extends Error {
-  statusCode: number;
-  constructor(message: string, statusCode: number = 422) {
-    super(message);
-    this.name = 'ValidationError';
-    this.statusCode = statusCode;
-  }
-}
 
 /**
  * Convierte un error de Inventario en una respuesta para nuestro cliente:
@@ -75,7 +73,21 @@ export interface EmitirGuiaRequest {
   transportista_id: number;
   servicio_id: number;
   bultos: BultoInput[];
-  usuario_responsable?: string;
+}
+
+export const MENSAJE_SIN_RESPONSABLE = 'No se pudo identificar al usuario que realiza la acción.';
+
+/**
+ * El responsable de cada acción es el usuario autenticado (req.usuario), nunca un texto del body.
+ * Sin un empleado válido no se registra nada: ya no hay responsable por defecto.
+ */
+function exigirResponsable(responsable: ResponsableEvento | undefined | null): ResponsableEvento {
+  const id = responsable?.id_empleado;
+  const nombre = typeof responsable?.nombre === 'string' ? responsable.nombre.trim() : '';
+  if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0 || !nombre) {
+    throw new ValidationError(MENSAJE_SIN_RESPONSABLE, 401);
+  }
+  return { id_empleado: id, nombre };
 }
 
 export interface CotizarRequest {
@@ -137,11 +149,14 @@ function aNumeroONulo(valor: unknown): number | null {
 export class LogisticaService {
   private repository: LogisticaRepository;
   private inventarioInyectado?: ClienteInventario;
+  /** Reglas de RRHH para operadores y receptores (integrations/rrhh, respeta RRHH_MODO) */
+  private operadores: OperadoresService;
   private cacheFichas = new Map<number, { ficha: FichaProducto; expira: number }>();
 
-  constructor(repository?: LogisticaRepository, inventario?: ClienteInventario) {
+  constructor(repository?: LogisticaRepository, inventario?: ClienteInventario, operadores?: OperadoresService) {
     this.repository = repository || new LogisticaRepository();
     this.inventarioInyectado = inventario;
+    this.operadores = operadores || new OperadoresService();
   }
 
   /** Cliente de Inventario (real o simulado según INVENTARIO_API_URL); inyectable en tests */
@@ -369,7 +384,9 @@ export class LogisticaService {
    * Luego la guía se crea en 'Pendiente de stock' y, según responda Inventario,
    * pasa a 'Preparado' o queda en 'Error de stock' (se reintenta con reintentarConfirmacionStock).
    */
-  async emitirGuia(input: EmitirGuiaRequest) {
+  async emitirGuia(input: EmitirGuiaRequest, responsableSesion: ResponsableEvento) {
+    const responsable = exigirResponsable(responsableSesion);
+
     // 1. Obtener la OT
     const ot = await this.repository.getOtById(input.ot_id);
     if (!ot) {
@@ -481,7 +498,6 @@ export class LogisticaService {
     // Generar identificadores
     const guiaId = generarIdGuia();
     const numSeguimiento = generarNumeroSeguimiento(transportista.nombre);
-    const usuarioResponsable = input.usuario_responsable || 'M. Pizarro';
 
     // Bultos a persistir
     const bultosAPersistir = resultadoCubicacion.bultos.map((b) => ({
@@ -504,7 +520,7 @@ export class LogisticaService {
       peso_volumetrico_total_kg: resultadoCubicacion.peso_volumetrico_total_kg,
       costo_envio: costoEnvio,
       estado_inicial: ESTADO_PENDIENTE_STOCK,
-      usuario_responsable: usuarioResponsable,
+      responsable,
       bultos: bultosAPersistir,
     };
 
@@ -516,7 +532,7 @@ export class LogisticaService {
       guiaId,
       ot,
       numSeguimiento,
-      usuarioResponsable
+      responsable
     );
 
     return {
@@ -532,7 +548,8 @@ export class LogisticaService {
    * Vuelve a pedir a Inventario que confirme el egreso de una guía en 'Pendiente de stock'
    * o 'Error de stock'. Es seguro repetirlo: Inventario es idempotente por id_despacho.
    */
-  async reintentarConfirmacionStock(guiaId: string, usuarioResponsable?: string) {
+  async reintentarConfirmacionStock(guiaId: string, responsableSesion: ResponsableEvento) {
+    const responsable = exigirResponsable(responsableSesion);
     const guiaActual = await this.repository.getGuiaById(guiaId);
     if (!guiaActual) {
       throw new ValidationError(`La guía ${guiaId} no existe`, 404);
@@ -553,7 +570,7 @@ export class LogisticaService {
       guiaId,
       ot,
       guiaActual.num_seguimiento,
-      usuarioResponsable || 'M. Pizarro'
+      responsable
     );
 
     return {
@@ -603,19 +620,21 @@ export class LogisticaService {
   /**
    * Llama al egreso de Inventario y deja registrado el resultado en la bitácora de la guía.
    * Si Inventario falla, la guía queda en 'Error de stock' (no se lanza: la guía ya existe).
+   * El egreso se registra a nombre de quien despacha o reintenta (el usuario de la sesión, de
+   * rrhh.empleado), no del operador de picking de la OT. responsable ya viene validado por exigirResponsable.
    */
   private async confirmarEgreso(
     guiaId: string,
     ot: { id_pedido: number; id_operador: number; detalles?: any[] },
     numSeguimiento: string,
-    usuarioResponsable: string
+    responsable: ResponsableEvento
   ): Promise<{ guia: any; inventario: ConfirmacionStock }> {
     try {
       const resultado = await this.inventario.registrarDespacho({
         id_despacho: guiaId,
         num_seguimiento: numSeguimiento,
         id_pedido: ot.id_pedido,
-        id_empleado: ot.id_operador,
+        id_empleado: responsable.id_empleado,
         lineas: this.lineasDespacho(ot),
       });
 
@@ -625,7 +644,7 @@ export class LogisticaService {
       const { guia } = await this.repository.registrarEventoTracking(
         guiaId,
         ESTADO_PREPARADO,
-        usuarioResponsable,
+        responsable,
         `Inventario confirmó el egreso de stock (movimiento #${resultado.egreso.id_movimiento})${liberacion}.`
       );
 
@@ -644,7 +663,7 @@ export class LogisticaService {
       const { guia } = await this.repository.registrarEventoTracking(
         guiaId,
         ESTADO_ERROR_STOCK,
-        usuarioResponsable,
+        responsable,
         `Inventario no confirmó el egreso de stock: ${err.message}`
       );
 
@@ -725,9 +744,10 @@ export class LogisticaService {
   async registrarEventoTracking(
     guiaId: string,
     estado: string,
-    usuarioResponsable: string = 'M. Pizarro',
+    responsableSesion: ResponsableEvento,
     observacion: string
   ) {
+    const responsable = exigirResponsable(responsableSesion);
     if (!estado || estado.trim() === '') {
       throw new ValidationError('El estado del evento es obligatorio', 400);
     }
@@ -750,7 +770,7 @@ export class LogisticaService {
     return this.repository.registrarEventoTracking(
       guiaId,
       estado.trim(),
-      usuarioResponsable || 'M. Pizarro',
+      responsable,
       observacion ? observacion.trim() : 'Actualización de estado en consola de tracking'
     );
   }
@@ -833,9 +853,8 @@ export class LogisticaService {
       );
     }
 
-    if (!(await this.repository.existeEmpleado(idReceptor))) {
-      throw new ValidationError(`El empleado receptor ${idReceptor} no existe o no está activo en RRHH.`, 422);
-    }
+    // Misma regla que el selector (GET /receptores): activo y con LOG_RECEPCION o LOG_COORDINADOR
+    await this.operadores.validarReceptor(idReceptor);
 
     // Validación 6: Evaluar cantidades con la lógica pura de dominio
     let resultadoDominio;

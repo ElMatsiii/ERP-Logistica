@@ -23,7 +23,6 @@ import {
   ConfirmacionStock,
   ESTADOS_STOCK,
 } from '../types';
-import { useAuth } from '../context/AuthContext';
 import {
   fetchPedidosPendientes,
   fetchOtById,
@@ -44,7 +43,6 @@ export const EmisionGuia: React.FC<EmisionGuiaProps> = ({
   onGuiaEmitida,
   onGoToTracking,
 }) => {
-  const { user } = useAuth();
 
   // Estados para datos maestros
   const [ots, setOts] = useState<OTPicking[]>([]);
@@ -265,7 +263,6 @@ export const EmisionGuia: React.FC<EmisionGuiaProps> = ({
         transportista_id: transportistaId,
         servicio_id: servicioId,
         bultos: [dimensiones],
-        usuario_responsable: `${user.nombre} (${user.rol_nombre})`,
       });
 
       setGuiaEmitidaReciente(res.guia);

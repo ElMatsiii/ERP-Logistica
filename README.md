@@ -15,7 +15,7 @@ Este módulo implementa la solución integral de **Logística y Transporte** par
 
 - **Frontend (`client/`)**:
   - React 18 + TypeScript + Vite + Tailwind CSS.
-  - Identidad corporativa LEGO: Navbar rojo (`#e52521`), almenas blancas inferiores estilo bloques LEGO, tipografía LesGo y perfil del operador *"M. Pizarro (Coordinador de Despacho)"*.
+  - Identidad corporativa LEGO: Navbar rojo (`#e52521`), almenas blancas inferiores estilo bloques LEGO y tipografía LesGo. El Navbar muestra el nombre, el rol y el cargo del usuario de la sesión (cuenta de RRHH).
   - Cubicación interactiva con cálculo en tiempo real de peso volumétrico y facturable.
 - **Backend (`server/`)**:
   - Node.js + Express + TypeScript.
@@ -71,7 +71,8 @@ Este módulo implementa la solución integral de **Logística y Transporte** par
    - Mientras la guía está en `Pendiente de stock` o `Error de stock` no se registran eventos de transporte.
 6. **Recepción en Muelle con Ingreso en Inventario (HU-06)**:
    - Por línea: `cantidad_danada <= cantidad_recibida <= cantidad_esperada`. Las unidades aptas son `recibida - dañada`.
-   - Son obligatorios el empleado receptor (debe existir en RRHH), el N° de guía de despacho del proveedor y la bodega de Inventario en cada línea con unidades aptas. El proveedor se toma de la OC.
+   - Son obligatorios el empleado receptor, el N° de guía de despacho del proveedor y la bodega de Inventario en cada línea con unidades aptas. El proveedor se toma de la OC.
+   - El receptor debe estar activo en RRHH y tener el rol `LOG_RECEPCION` o `LOG_COORDINADOR` (`HTTP 422` si no). El selector solo lista esos empleados y viene preseleccionado con el usuario de la sesión.
    - La misma guía del proveedor se registra una sola vez por OC (`HTTP 409`).
    - Primero Inventario registra el ingreso (`POST /movimientos/recepcion`) de las unidades aptas por producto y bodega; si no responde (`HTTP 503`) o rechaza los datos (`HTTP 422`/`409`), no se guarda nada y se puede volver a confirmar. Luego se guarda el acta. Si todas las unidades llegaron dañadas, se guarda el acta sin llamar a Inventario.
 
@@ -98,6 +99,16 @@ npm run db:ddl        # ejecuta en orden db/ddl/001, 002, ... (idempotentes)
 npm run db:generate
 ```
 
+**Scripts de la integración con RRHH, en este orden** (ya aplicados en Neon):
+
+| Orden | Script | Qué hace | Cómo se aplica |
+|---|---|---|---|
+| 1 | `db/ddl/004_maestros_rrhh_compras.sql` | FK `NOT VALID` de operador y receptor hacia `rrhh.empleado` y de la OC hacia `compras` | `npm run db:ddl` o DBeaver |
+| 2 | `db/ddl/005_responsable_evento_tracking.sql` | Columna nullable `log_evento_tracking.id_empleado_responsable` con FK hacia `rrhh.empleado` | `npm run db:ddl` o DBeaver |
+| 3 | `db/datos/006_reasigna_ot_operador.sql` | Corrección de datos: reasigna al empleado #23 las OT abiertas del #5 | **Solo a mano en DBeaver**, revisando el `SELECT` antes del `COMMIT`. `db:ddl` no lo ejecuta |
+
+Después del 005, `npm run db:generate` actualiza el cliente Prisma (el modelo ya incluye `id_empleado_responsable`).
+
 > ⚠️ `db:setup` y `db:seed` **borran** los datos de las tablas de logística antes de cargar los de prueba. No usarlos contra la base compartida. Antes de migrar Neon, respaldar el esquema: `pg_dump -n logistica`.
 
 ### 3. Ejecutar la Aplicación en Modo Desarrollo
@@ -112,6 +123,8 @@ Abre en tu navegador: **`http://localhost:5173`**
 
 Si otro módulo (Ventas, Inventario, RRHH) o el equipo docente necesita consumir la API REST de Logística localmente sin instalar dependencias de Node.js:
 
+El contenedor toma `DATABASE_URL` y las variables de Inventario y de RRHH (`AUTH_MODO`, `RRHH_MODO`, `JWT_SECRET`, `JWT_EXPIRES_IN`) del `.env` de la raíz. `docker-compose.yml` no contiene credenciales, y si falta `DATABASE_URL`, `docker compose` se detiene con un aviso.
+
 ```bash
 # Construir y levantar el backend de Logística en segundo plano
 docker compose up --build -d server
@@ -124,7 +137,58 @@ La API quedará inmediatamente disponible en **`http://localhost:3001`**:
 * **Ver logs:** `npm run docker:server:logs` (o `docker compose logs -f server`)
 * **Detener contenedor:** `npm run docker:server:stop` (o `docker compose stop server`)
 
-### 5. Integración con Inventario
+### 5. Integración con RRHH (inicio de sesión, roles y empleados)
+
+Logística no tiene formulario de usuario y contraseña: **la sesión se inicia en el portal del ERP (RRHH)**, que redirige a Logística con el token en la URL (`#token=<jwt>`). Logística lee el token, lo quita de la URL y lo valida. Los empleados, roles y ausencias se leen del esquema `rrhh` de la BD del curso, solo con `SELECT` (`server/src/integrations/rrhh/`). Logística nunca escribe en `rrhh`.
+
+**Variables** (los valores reales no se suben: van en `.env` y `client/.env`):
+
+| Variable | Archivo | Valor |
+|---|---|---|
+| `AUTH_MODO` | `.env` | `jwt`: exige `Authorization: Bearer <token>` emitido por RRHH. `simulado`: además acepta cabeceras `x-user-*`, solo para desarrollo y tests. Un valor desconocido impide arrancar |
+| `RRHH_MODO` | `.env` | `bd`: lee el esquema `rrhh` real. `simulado`: empleados de prueba en memoria, sin tocar `rrhh`. Vacío = simulado |
+| `JWT_SECRET` | `.env` | El mismo secreto con que RRHH firma sus tokens (HS256). Se pide al grupo de RRHH. Con `AUTH_MODO=jwt` y sin secreto, **el servidor no arranca** |
+| `JWT_EXPIRES_IN` | `.env` | Duración del token: `8h` por defecto, igual que RRHH |
+| `VITE_RRHH_PORTAL_URL` | `client/.env` | URL del portal de RRHH. La usan "Ir al portal", "Volver al portal" y "Cerrar sesión". Vacía = sin enlace |
+
+**Cómo levantar Logística con RRHH:**
+
+1. Copiar `.env.example` a `.env` y `client/.env.example` a `client/.env`, y completar las variables.
+2. Para la demo con datos reales: `AUTH_MODO=jwt`, `RRHH_MODO=bd`, el `JWT_SECRET` de RRHH y la URL del portal en `VITE_RRHH_PORTAL_URL`.
+3. `npm run dev` y comprobar `GET http://localhost:3001/api/health`: debe responder `rrhh: { "modo": "bd", "ok": true }`.
+4. Iniciar sesión en el portal de RRHH y abrir el módulo de Logística desde allí. Abrir Logística directamente muestra "Inicia sesión desde el portal del ERP".
+
+Para desarrollar sin el portal: `AUTH_MODO=simulado` y `RRHH_MODO=simulado`. La pantalla de acceso muestra un bloque "Modo desarrollo" para entrar como usuario de prueba.
+
+**Roles** (la traducción vive solo en `server/src/integrations/rrhh/roles.ts`):
+
+| Rol en `rrhh.rol` | Rol en Logística | Pestañas | Operador de OT | Receptor en muelle |
+|---|---|---|---|---|
+| `LOG_COORDINADOR` | Coordinador | Emisión, tracking y recepción | Sí | Sí |
+| `LOG_DESPACHO` | Operador de despacho | Emisión y tracking | Sí | No |
+| `LOG_RECEPCION` | Operador de recepción | Recepción | No | Sí |
+| `Administrador` (global del ERP) | Coordinador | Emisión, tracking y recepción | No | No |
+
+- Con varios roles gana el de mayor privilegio: coordinador > despacho > recepción. Sin ninguno, `403 "No tienes acceso al módulo de Logística"`.
+- Los roles se releen en RRHH en cada petición: un bloqueo o un cambio de rol aplica de inmediato, aunque el token siga vigente.
+
+**Cuentas de prueba en RRHH** (empleados reales; las contraseñas las administra RRHH y no se publican aquí):
+
+| Empleado | Nombre | Rol |
+|---|---|---|
+| #22 | Maximiliano Pizarro | `LOG_COORDINADOR` |
+| #23 | Maximo Sazo | `LOG_DESPACHO` |
+| #24 | Nicolas Rojas | `LOG_RECEPCION` |
+
+En `AUTH_MODO=simulado`, esos mismos tres empleados aparecen como usuarios de prueba. Los casos ficticios de los tests usan ids del rango 90001-90010, que no existen en RRHH.
+
+**Trazabilidad hacia RRHH:**
+
+- **Bitácora:** cada evento de tracking guarda el nombre (`usuario_responsable`) y el id (`id_empleado_responsable`) del usuario de la sesión. Nunca se toman del body.
+- **Inventario:** el egreso (despacho) se registra a nombre de quien emite o reintenta la guía, y el ingreso (recepción), a nombre del receptor.
+- **Operador de OT:** `validarOperador` (en `operadores.service.ts`) exige que esté activo, tenga `LOG_DESPACHO` o `LOG_COORDINADOR` y no tenga una ausencia aprobada o en curso ese día. Es la regla que debe usar la creación de OT.
+
+### 6. Integración con Inventario
 
 Logística consulta y confirma stock en la API REST de Inventario (`server/src/integrations/inventario/`). Se configura en el `.env` de la raíz:
 
@@ -149,7 +213,7 @@ Operador de la OT, receptor en muelle, OC y proveedor usan los maestros reales, 
 - **Empleados:** `rrhh.empleado`. Inventario tiene FK de `inv_movimiento.id_empleado` hacia esa tabla: un id que no exista allí recibe 400 al despachar o recibir.
 - **Órdenes de compra:** `compras.compras_oc` y `compras.compras_detalle`. Solo se reciben OC `EMITIDA` o `CON_PROBLEMAS`, con productos de la OC (la misma regla que aplica Inventario).
 
-Logística solo lee esos esquemas (`SELECT` con `Prisma.sql`) y nunca escribe en ellos: el estado de la OC lo mantiene Compras. `db/ddl/004_maestros_rrhh_compras.sql` crea las FK `NOT VALID` hacia esos maestros y asigna las OT abiertas a un empleado de Logística en RRHH. Para aplicarlo en una base existente: `npm run db:ddl` y `npm run db:generate`. Las tablas `test_log_rrhh_*` y `test_log_compras_*` quedan en la BD, pero el código ya no las usa.
+Logística solo lee esos esquemas (`SELECT` con `Prisma.sql`) y nunca escribe en ellos: el estado de la OC lo mantiene Compras. Las lecturas de `rrhh` pasan todas por el adaptador `server/src/integrations/rrhh/`, que respeta `RRHH_MODO`. `db/ddl/004_maestros_rrhh_compras.sql` crea las FK `NOT VALID` hacia esos maestros, y `db/datos/006_reasigna_ot_operador.sql` dejó las OT abiertas a cargo del empleado #23 (ver el orden de los scripts en la Puesta en Marcha). Las tablas `test_log_rrhh_*` y `test_log_compras_*` quedan en la BD, pero el código ya no las usa.
 
 ### Preparación de integración con Postventa
 
@@ -176,8 +240,13 @@ preparan la incidencia y el vínculo local; aún no envían una solicitud HTTP a
 Postventa ni generan una orden de retiro o re-despacho. La URL y autenticación
 entre servicios siguen pendientes de acuerdo entre equipos.
 
+Todas las rutas de `/api/logistica` exigen un usuario identificado: un token de RRHH o, solo con `AUTH_MODO=simulado`, la cabecera `x-user-id`. Sin identificación responden `401`.
+
 | Método | Endpoint | Descripción |
 |---|---|---|
+| `GET` | `/api/auth/config` | Público. Modo de autenticación (`jwt` o `simulado`) y si el servidor acepta tokens. En simulado, también los usuarios de prueba |
+| `GET` | `/api/auth/me` | Usuario de la sesión, releído en RRHH |
+| `POST` | `/api/auth/login` | Solo `AUTH_MODO=simulado`, para pruebas. En `jwt` responde `404`: el login se hace en el portal de RRHH |
 | `GET` | `/api/logistica/pedidos-pendientes` | Lista órdenes de trabajo y estado de picking |
 | `GET` | `/api/logistica/ots/:id` | Detalle de OT, productos, empaque sugerido y dirección |
 | `GET` | `/api/logistica/transportistas` | Transportistas y servicios activos |
@@ -185,11 +254,13 @@ entre servicios siguen pendientes de acuerdo entre equipos.
 | `POST` | `/api/logistica/guias` | Emisión de Guía de Despacho y confirmación del egreso con Inventario |
 | `POST` | `/api/logistica/guias/:id/reintentar-stock` | Reintenta la confirmación de stock de una guía en `Pendiente de stock` o `Error de stock` |
 | `GET` | `/api/logistica/tracking` | Consulta con filtros (`busqueda`, `estado`, `transportista`, `fecha`) |
-| `POST` | `/api/logistica/tracking/:id_guia/evento` | Inserción en bitácora append-only y actualización de estado |
+| `POST` | `/api/logistica/tracking/:id_guia/evento` | Inserción en bitácora append-only y actualización de estado. El responsable es el usuario de la sesión |
 | `GET` | `/api/logistica/compras-pendientes` | OC de Compras que admiten recepción en muelle (`EMITIDA` o `CON_PROBLEMAS`) |
 | `POST` | `/api/logistica/recepciones` | Registro de recepción en muelle e ingreso de las unidades aptas en Inventario |
 | `GET` | `/api/logistica/recepciones` | Historial de actas de recepción |
-| `GET` | `/api/logistica/empleados` | Empleados activos de `rrhh.empleado` para elegir al receptor (primero los de Logística) |
+| `GET` | `/api/logistica/receptores` | Empleados activos con `LOG_RECEPCION` o `LOG_COORDINADOR`, para el selector de receptor en muelle |
+| `GET` | `/api/logistica/operadores?disponibles=true` | Operadores de OT (`LOG_DESPACHO` o `LOG_COORDINADOR`). Con `disponibles=true` excluye a los ausentes hoy |
+| `GET` | `/api/logistica/empleados` | Todos los empleados activos de `rrhh.empleado` (primero los de Logística) |
 | `GET` | `/api/logistica/bodegas` | Bodegas de Inventario donde ingresa la mercadería |
 | `GET` | `/api/logistica/integraciones/inventario` | Modo del cliente de Inventario (real o simulado) y si responde |
-| `GET` | `/api/health` | Estado del servicio y conexión a BD |
+| `GET` | `/api/health` | Público. Estado del servicio, conexión a BD y estado de RRHH (`rrhh: { modo, ok }`, con un tope de 3 s) |

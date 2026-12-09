@@ -1,13 +1,52 @@
 import { Request, Response } from 'express';
 import { LogisticaService, ValidationError } from '../services/logistica.service.js';
 import { obtenerClienteInventario } from '../integrations/inventario/index.js';
+import { OperadoresService } from '../services/operadores.service.js';
+import type { ResponsableEvento } from '../repositories/logistica.repository.js';
+
+/**
+ * Responsable de una acción: el usuario autenticado por el middleware autenticar (token o x-user-*).
+ * Nunca se toma del body. Si no hay usuario, el servicio responde 401.
+ */
+function responsableDe(req: Request): ResponsableEvento {
+  return { id_empleado: req.usuario?.id_empleado as number, nombre: req.usuario?.nombre as string };
+}
 
 export class LogisticaController {
   private service: LogisticaService;
+  private operadores: OperadoresService;
 
-  constructor(service?: LogisticaService) {
+  constructor(service?: LogisticaService, operadores?: OperadoresService) {
     this.service = service || new LogisticaService();
+    this.operadores = operadores || new OperadoresService();
   }
+
+  /** GET /operadores?disponibles=true: operadores de OT según RRHH (rol de despacho o coordinación). */
+  getOperadores = async (req: Request, res: Response) => {
+    try {
+      const disponibles = String(req.query.disponibles ?? '').toLowerCase() === 'true';
+      res.json(await this.operadores.listarOperadores({ disponibles }));
+    } catch (error: any) {
+      if (error instanceof ValidationError) {
+        return res.status(error.statusCode).json({ error: error.message });
+      }
+      console.error('Error al listar operadores:', error);
+      res.status(500).json({ error: 'Error al consultar operadores' });
+    }
+  };
+
+  /** GET /receptores: quienes pueden recibir en muelle según RRHH (LOG_RECEPCION o LOG_COORDINADOR). */
+  getReceptores = async (_req: Request, res: Response) => {
+    try {
+      res.json(await this.operadores.listarReceptores());
+    } catch (error: any) {
+      if (error instanceof ValidationError) {
+        return res.status(error.statusCode).json({ error: error.message });
+      }
+      console.error('Error al listar receptores:', error);
+      res.status(500).json({ error: 'Error al consultar receptores' });
+    }
+  };
 
   getPedidosPendientes = async (req: Request, res: Response) => {
     try {
@@ -58,11 +97,9 @@ export class LogisticaController {
 
   emitirGuia = async (req: Request, res: Response) => {
     try {
-      const payload = {
-        ...req.body,
-        usuario_responsable: req.body?.usuario_responsable || req.usuario?.nombre,
-      };
-      const resultado = await this.service.emitirGuia(payload);
+      // usuario_responsable del body se descarta: el responsable es siempre el usuario autenticado
+      const { usuario_responsable: _ignorado, ...payload } = req.body ?? {};
+      const resultado = await this.service.emitirGuia(payload, responsableDe(req));
       res.status(201).json(resultado);
     } catch (error: any) {
       if (error instanceof ValidationError) {
@@ -76,11 +113,7 @@ export class LogisticaController {
   /** Reintenta que Inventario confirme el egreso de una guía en 'Pendiente de stock' o 'Error de stock' */
   reintentarStockGuia = async (req: Request, res: Response) => {
     try {
-      const usuarioResp = req.body?.usuario_responsable || req.usuario?.nombre;
-      const resultado = await this.service.reintentarConfirmacionStock(
-        String(req.params.id),
-        usuarioResp
-      );
+      const resultado = await this.service.reintentarConfirmacionStock(String(req.params.id), responsableDe(req));
       res.json(resultado);
     } catch (error: any) {
       if (error instanceof ValidationError) {
@@ -110,14 +143,8 @@ export class LogisticaController {
   registrarEventoTracking = async (req: Request, res: Response) => {
     try {
       const id_guia = String(req.params.id_guia);
-      const { estado, usuario_responsable, observacion } = req.body;
-      const usuarioFinal = usuario_responsable || req.usuario?.nombre || 'M. Pizarro';
-      const resultado = await this.service.registrarEventoTracking(
-        id_guia,
-        estado,
-        usuarioFinal,
-        observacion
-      );
+      const { estado, observacion } = req.body ?? {};
+      const resultado = await this.service.registrarEventoTracking(id_guia, estado, responsableDe(req), observacion);
       res.status(201).json({
         mensaje: 'Evento registrado exitosamente en bitácora',
         ...resultado,

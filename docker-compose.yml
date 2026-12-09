@@ -17,12 +17,21 @@ services:
       - PORT=3001
       - NODE_ENV=production
       - CLIENT_URL=http://localhost:5173
-      - DATABASE_URL=postgresql://si2_22026:SuContrasenaSegura%232026!@ep-royal-glade-ac55fitc-pooler.sa-east-1.aws.neon.tech:5432/si2_22026?schema=logistica&sslmode=require
+      # Conexión a la BD: se toma del .env de la raíz (nunca escribir credenciales aquí).
+      # Si falta, docker compose se detiene con este mensaje.
+      - DATABASE_URL=${DATABASE_URL:?Falta DATABASE_URL en el .env de la raíz (ver .env.example)}
       # Integración con Inventario: se toman del .env de la raíz. Vacía = cliente simulado.
       # Si Inventario corre en tu máquina (npm run start), usar http://host.docker.internal:3000/api/v1
       - INVENTARIO_API_URL=${INVENTARIO_API_URL:-}
       - INVENTARIO_API_KEY=${INVENTARIO_API_KEY:-}
       - INVENTARIO_TIMEOUT_MS=${INVENTARIO_TIMEOUT_MS:-8000}
+      # Integración con RRHH: se toman del .env de la raíz (ver README, sección Integración con RRHH).
+      # Vacías = mismos valores por defecto que el servidor: AUTH_MODO y RRHH_MODO simulados, token de 8 h.
+      # Con AUTH_MODO=jwt y JWT_SECRET vacío, el servidor no arranca.
+      - AUTH_MODO=${AUTH_MODO:-}
+      - RRHH_MODO=${RRHH_MODO:-}
+      - JWT_SECRET=${JWT_SECRET:-}
+      - JWT_EXPIRES_IN=${JWT_EXPIRES_IN:-8h}
     extra_hosts:
       # Permite llegar a servicios de la máquina anfitriona también en Linux
       - "host.docker.internal:host-gateway"

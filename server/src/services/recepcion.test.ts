@@ -6,6 +6,9 @@ import {
   InventarioError,
   type RecepcionInventarioInput,
 } from '../integrations/inventario/index.js';
+import { MENSAJES_OPERADOR, OperadoresService } from './operadores.service.js';
+import { ClienteRrhhSimulado, EMPLEADOS_SIMULADOS as E } from '../integrations/rrhh/cliente-simulado.js';
+import { RrhhError } from '../integrations/rrhh/index.js';
 
 // ---------------------------------------------------------------------------
 // Repositorio falso en memoria con lo que usa la recepción en muelle
@@ -17,14 +20,11 @@ function crearRepositorio() {
     fallarGuardado: null as Error | null,
     // OC como las devuelve compras.compras_oc (estado y productos los valida también Inventario)
     ocs: new Map<number, any>([
-      [8001, { id_oc: 8001, id_proveedor: 4, proveedor: 'LEGO System A/S', estado: 'EMITIDA', detalles: [{ id_producto: 75192 }, { id_producto: 75288 }] }],
-      [8002, { id_oc: 8002, id_proveedor: 4, proveedor: 'LEGO System A/S', estado: 'COMPLETADA', detalles: [{ id_producto: 75192 }] }],
+      [1, { id_oc: 1, id_proveedor: 4, proveedor: 'LEGO System A/S', estado: 'EMITIDA', detalles: [{ id_producto: 75192 }, { id_producto: 75288 }] }],
+      [2, { id_oc: 2, id_proveedor: 4, proveedor: 'LEGO System A/S', estado: 'COMPLETADA', detalles: [{ id_producto: 75192 }] }],
     ]),
     async getCompraById(id: number) {
       return repo.ocs.get(id) ?? null;
-    },
-    async existeEmpleado(id: number) {
-      return [301, 304].includes(id);
     },
     async existeRecepcion(idOc: number, guia: string) {
       return actas.some((a) => a.id_oc === idOc && a.nro_guia_proveedor === guia);
@@ -56,9 +56,9 @@ class InventarioEspia extends ClienteInventarioSimulado {
 }
 
 const SOLICITUD = (): RegistrarRecepcionRequest => ({
-  id_oc: 8001,
-  id_empleado_receptor: 304,
-  nro_guia_proveedor: 'gp-8001-1',
+  id_oc: 1,
+  id_empleado_receptor: 24,
+  nro_guia_proveedor: 'gp-oc1-1',
   lineas: [
     { id_producto: 75192, id_bodega: 1, cantidad_esperada: 10, cantidad_recibida: 10, cantidad_danada: 1, motivo_dano: 'Caja aplastada' },
     { id_producto: 75288, id_bodega: 2, cantidad_esperada: 5, cantidad_recibida: 3, cantidad_danada: 0 },
@@ -81,7 +81,9 @@ async function esperarError(promesa: Promise<unknown>, status: number, texto?: R
 describe('Recepción en muelle con Inventario (Fase 4)', () => {
   let inventario: InventarioEspia;
   let repo: ReturnType<typeof crearRepositorio>;
-  const servicio = () => new LogisticaService(repo as any, inventario);
+  // El receptor se valida contra RRHH (cliente simulado: #24 recepción, #22 coordinador, #23 despacho)
+  const servicio = (operadores = new OperadoresService(new ClienteRrhhSimulado())) =>
+    new LogisticaService(repo as any, inventario, operadores);
 
   beforeEach(() => {
     inventario = new InventarioEspia();
@@ -95,10 +97,10 @@ describe('Recepción en muelle con Inventario (Fase 4)', () => {
     assert.ok(res.inventario.id_movimiento_ingreso);
 
     const enviado = inventario.enviados[0];
-    assert.equal(enviado.id_oc, 8001);
+    assert.equal(enviado.id_oc, 1);
     assert.equal(enviado.id_proveedor, 4, 'el proveedor se toma de la OC');
-    assert.equal(enviado.nro_guia_proveedor, 'GP-8001-1', 'la guía se normaliza en mayúsculas');
-    assert.equal(enviado.id_empleado, 304);
+    assert.equal(enviado.nro_guia_proveedor, 'GP-OC1-1', 'la guía se normaliza en mayúsculas');
+    assert.equal(enviado.id_empleado, 24);
     assert.deepEqual(enviado.lineas, [
       { id_producto: 75192, id_bodega: 1, cantidad: 9 },
       { id_producto: 75288, id_bodega: 2, cantidad: 3 },
@@ -106,7 +108,7 @@ describe('Recepción en muelle con Inventario (Fase 4)', () => {
 
     const acta = repo.actas[0];
     assert.equal(acta.id_proveedor, 4);
-    assert.equal(acta.nro_guia_proveedor, 'GP-8001-1');
+    assert.equal(acta.nro_guia_proveedor, 'GP-OC1-1');
     assert.deepEqual(acta.detalles.map((d: any) => d.id_bodega), [1, 2]);
     assert.match(acta.observacion, /movimiento #/);
   });
@@ -153,13 +155,58 @@ describe('Recepción en muelle con Inventario (Fase 4)', () => {
     assert.equal(inventario.enviados.length, 0);
   });
 
+  describe('receptor: misma regla que el selector (LOG_RECEPCION o LOG_COORDINADOR)', () => {
+    const conReceptor = (id: number) => ({ ...SOLICITUD(), id_empleado_receptor: id });
+
+    it('acepta a recepción (#24), al coordinador (#22) y a quien tiene LOG_RECEPCION entre varios roles', async () => {
+      for (const id of [E.RECEPCION, E.COORDINADOR, E.VARIOS_ROLES]) {
+        repo = crearRepositorio();
+        inventario = new InventarioEspia();
+        const res = await servicio().registrarRecepcion({ ...conReceptor(id), nro_guia_proveedor: `gp-${id}` });
+        assert.equal(inventario.enviados[0].id_empleado, id, `receptor ${id}`);
+        assert.ok(res.recepcion);
+      }
+    });
+
+    it('despacho sin LOG_RECEPCION → 422 con mensaje claro, sin llamar a Inventario ni guardar el acta', async () => {
+      await esperarError(servicio().registrarRecepcion(conReceptor(E.DESPACHO)), 422, /no tiene rol LOG_RECEPCION ni LOG_COORDINADOR/);
+      assert.equal(inventario.enviados.length, 0);
+      assert.equal(repo.actas.length, 0);
+    });
+
+    it('el Administrador global no puede ser receptor → 422 con el mensaje exacto', async () => {
+      await assert.rejects(servicio().registrarRecepcion(conReceptor(E.ADMINISTRADOR_ERP)), (err: unknown) => {
+        assert.ok(err instanceof ValidationError);
+        assert.equal(err.statusCode, 422);
+        assert.equal(err.message, MENSAJES_OPERADOR.RECEPTOR_SIN_ROL(E.ADMINISTRADOR_ERP));
+        return true;
+      });
+    });
+
+    it('sin rol de Logística → 422; inactivo → 422 "no existe o no está activo"', async () => {
+      await esperarError(servicio().registrarRecepcion(conReceptor(E.SIN_ROL_LOGISTICA)), 422, /no tiene rol/);
+      await esperarError(servicio().registrarRecepcion(conReceptor(E.INACTIVO)), 422, /no existe o no está activo/);
+      assert.equal(inventario.enviados.length, 0);
+    });
+
+    it('RRHH no disponible → 503, sin llamar a Inventario', async () => {
+      const caido = Object.assign(new ClienteRrhhSimulado(), {
+        obtenerEmpleado: async () => {
+          throw new RrhhError({ tipo: 'SIN_CONEXION', mensaje: 'x', operacion: 'obtenerEmpleado' });
+        },
+      });
+      await esperarError(servicio(new OperadoresService(caido)).registrarRecepcion(SOLICITUD()), 503);
+      assert.equal(inventario.enviados.length, 0);
+    });
+  });
+
   it('rechaza una OC que no existe en Compras', async () => {
     await esperarError(servicio().registrarRecepcion({ ...SOLICITUD(), id_oc: 9999 }), 404, /no existe/);
     assert.equal(inventario.enviados.length, 0);
   });
 
   it('rechaza una OC de Compras que no está EMITIDA ni CON_PROBLEMAS (como Inventario)', async () => {
-    const solicitud = { ...SOLICITUD(), id_oc: 8002 };
+    const solicitud = { ...SOLICITUD(), id_oc: 2 };
     solicitud.lineas = [solicitud.lineas[0]];
     await esperarError(servicio().registrarRecepcion(solicitud), 409, /COMPLETADA en Compras/);
     assert.equal(inventario.enviados.length, 0);

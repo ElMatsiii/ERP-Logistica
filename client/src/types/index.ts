@@ -121,6 +121,8 @@ export interface EventoTracking {
   estado: string;
   fecha_hora: string;
   usuario_responsable: string;
+  /** rrhh.empleado de quien registró el evento; nulo en eventos anteriores a la Fase 4 */
+  id_empleado_responsable?: number | null;
   observacion: string;
 }
 
