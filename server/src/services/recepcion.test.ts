@@ -9,6 +9,10 @@ import {
 import { MENSAJES_OPERADOR, OperadoresService } from './operadores.service.js';
 import { ClienteRrhhSimulado, EMPLEADOS_SIMULADOS as E } from '../integrations/rrhh/cliente-simulado.js';
 import { RrhhError } from '../integrations/rrhh/index.js';
+import { Prisma } from '@prisma/client';
+
+/** Error que lanza Prisma cuando no llega a la base (lo reconoce esErrorDeConexion) */
+const errorSinBase = () => new Prisma.PrismaClientInitializationError("Can't reach database server", 'test');
 
 // ---------------------------------------------------------------------------
 // Repositorio falso en memoria con lo que usa la recepción en muelle
@@ -18,12 +22,15 @@ function crearRepositorio() {
   const repo = {
     actas,
     fallarGuardado: null as Error | null,
+    /** Base caída para las lecturas de OC: con respaldo responde la OC de ejemplo, sin respaldo falla */
+    baseCaida: false,
     // OC como las devuelve compras.compras_oc (estado y productos los valida también Inventario)
     ocs: new Map<number, any>([
       [1, { id_oc: 1, id_proveedor: 4, proveedor: 'LEGO System A/S', estado: 'EMITIDA', detalles: [{ id_producto: 75192 }, { id_producto: 75288 }] }],
       [2, { id_oc: 2, id_proveedor: 4, proveedor: 'LEGO System A/S', estado: 'COMPLETADA', detalles: [{ id_producto: 75192 }] }],
     ]),
-    async getCompraById(id: number) {
+    async getCompraById(id: number, { respaldoEnMemoria = true }: { respaldoEnMemoria?: boolean } = {}) {
+      if (repo.baseCaida && !respaldoEnMemoria) throw errorSinBase();
       return repo.ocs.get(id) ?? null;
     },
     async existeRecepcion(idOc: number, guia: string) {
@@ -250,5 +257,27 @@ describe('Recepción en muelle con Inventario (Fase 4)', () => {
     // Inventario devuelve el mismo movimiento: no hubo doble ingreso
     const primero = await inventario.registrarRecepcion({ ...inventario.enviados[0] });
     assert.equal(res.inventario.id_movimiento_ingreso, primero.ingreso.id_movimiento);
+  });
+
+  it('base caída al guardar el acta: 503 "vuelva a confirmar", sin acta en memoria, y el reintento no duplica el ingreso', async () => {
+    repo.fallarGuardado = errorSinBase();
+    await esperarError(servicio().registrarRecepcion(SOLICITUD()), 503, /Vuelva a confirmar la misma recepción/);
+    assert.equal(inventario.enviados.length, 1, 'Inventario se llamó una vez');
+    assert.equal(repo.actas.length, 0, 'no queda un acta que Compras no vería');
+
+    const res = await servicio().registrarRecepcion(SOLICITUD());
+    assert.equal(repo.actas.length, 1);
+    assert.equal(inventario.enviados.length, 2);
+    assert.equal(inventario.enviados[1].nro_guia_proveedor, inventario.enviados[0].nro_guia_proveedor, 'misma guía');
+    // Inventario devuelve el mismo movimiento: no hubo doble ingreso
+    const primero = await inventario.registrarRecepcion({ ...inventario.enviados[0] });
+    assert.equal(res.inventario.id_movimiento_ingreso, primero.ingreso.id_movimiento);
+  });
+
+  it('base caída al leer la OC: 503 sin usar la OC de ejemplo y sin llamar a Inventario', async () => {
+    repo.baseCaida = true;
+    await esperarError(servicio().registrarRecepcion(SOLICITUD()), 503, /base de datos no responde/);
+    assert.equal(inventario.enviados.length, 0);
+    assert.equal(repo.actas.length, 0);
   });
 });
