@@ -20,7 +20,7 @@ Logística solo lee el esquema `rrhh` (`SELECT` parametrizado) y nunca escribe e
 | 1 | Login desde el portal, roles y cierre de sesión | RRHH → Logística | ✅ Aprobado |
 | 2 | Responsable de cada evento de tracking | RRHH → Logística | ✅ Aprobado |
 | 3 | Operador y receptor rechazados por rol | RRHH → Logística | ✅ Aprobado (validación contra RRHH real; sin prueba por pantalla, ver detalle) |
-| 4 | Egreso de stock a nombre del usuario de la sesión | Logística → Inventario | ⚠️ Probado solo con pruebas automatizadas; falta la prueba con datos reales |
+| 4 | Egreso de stock a nombre del usuario de la sesión | Logística → Inventario | ⚠️ Probado solo con pruebas automatizadas. Prueba real planificada: reintentar el stock de GD-54162 con la sesión de #23, coordinado con Inventario |
 
 ---
 
@@ -158,40 +158,56 @@ Esperado: #22 puede operar y recibir, #23 solo operar y #24 solo recibir.
 
 ## Escenario 4: Egreso de stock a nombre del usuario de la sesión
 
-- **Módulos:** Logística (emisión de guía) → Inventario (`POST /movimientos/despacho`, que registra el empleado en `inv_movimiento.id_empleado`). RRHH entrega el `id_empleado` de la sesión.
+- **Módulos:** Logística (emisión y reintento de stock de una guía) → Inventario (`POST /movimientos/despacho`, que guarda el empleado en `inventario.inv_movimiento.id_empleado`). RRHH entrega el `id_empleado` de la sesión.
+- **Prueba real planificada:** reintentar el stock de la guía **GD-54162** con la sesión de **#23**, coordinado con el grupo de Inventario.
 - **Precondiciones:**
-  - Una OT en estado `CERRADO` o `PARCIAL`, con reserva `PENDIENTE` en Inventario.
+  - GD-54162 (OT-4098) está en "Error de stock" desde el 09-12-2026. Al emitirla, Inventario no confirmó el egreso (evento 94: "Datos referenciados inválidos o restricción fallida"). Ese estado permite reintentar.
+  - OT-4098 ya está a cargo del #23 (`db/datos/006`).
   - Integración con Inventario en modo real (`INVENTARIO_API_URL` y API key configuradas).
+  - El grupo de Inventario confirma que la reserva del pedido sigue `PENDIENTE` y está disponible para revisar el movimiento.
 - **Pasos:**
-  1. Con la sesión de #23, emitir la guía de esa OT.
-  2. Revisar en la bitácora el evento "Preparado", que confirma el egreso e incluye el número de movimiento de Inventario.
-  3. Pedir a Inventario el movimiento con ese número.
+  1. Con la sesión de #23, en la consola de tracking, abrir GD-54162 y pulsar "Reintentar confirmación de stock".
+  2. Revisar en la bitácora el evento nuevo. Si Inventario confirma, es "Preparado" e incluye el número de movimiento ("movimiento #N"); si vuelve a fallar, es "Error de stock" con el motivo.
+  3. Con el grupo de Inventario, revisar en `inventario.inv_movimiento` el movimiento de ese número.
 - **Resultado esperado:**
-  - El evento "Preparado" tiene `id_empleado_responsable = 23`.
-  - El movimiento de egreso en Inventario tiene `id_empleado = 23` (quien despacha), no el operador de picking de la OT.
-  - En un reintento de stock, el movimiento queda a nombre de quien reintenta.
-- **Resultado obtenido:** ⚠️ **Sin prueba con datos reales todavía.**
-  - Desde este cambio no se ha emitido ni reintentado ninguna guía en la BD del curso. Los únicos eventos con responsable son el 95 y el 96, del escenario 2, y GD-59682 se emitió el 16-11-2026, antes de la integración.
+  - El evento nuevo tiene `usuario_responsable = 'Maximo Sazo'` e `id_empleado_responsable = 23`.
+  - Si Inventario confirma, el movimiento de egreso tiene `id_empleado = 23` (quien reintenta), no el operador de picking de la OT.
+  - GD-54162 queda en "Preparado".
+- **Resultado obtenido:** ⚠️ **Pendiente de ejecutar** (prueba coordinada con Inventario).
+  - Al 09-12-2026, ninguna guía se ha emitido ni reintentado con datos reales desde este cambio: los únicos eventos con responsable son el 95 y el 96 (escenario 2). Los eventos 93 y 94 de GD-54162 son anteriores y tienen `id_empleado_responsable` en `NULL`.
   - Lo verificado hasta ahora son pruebas automatizadas, con Inventario simulado: el egreso se envía con el `id_empleado` de la sesión aunque el operador de la OT sea otro, y el reintento se envía con el de quien reintenta.
-  - **Pendiente:** ejecutar este escenario con una OT real y completar el resultado con las dos consultas siguientes.
-- **Verificación SQL** (lado Logística):
+- **Verificación SQL, lado Logística** (eventos de GD-54162; el último debe ser el del reintento):
 
 ```sql
-SELECT ev.guia_id, ev.id, ev.estado, ev.fecha_hora, ev.usuario_responsable,
+SELECT ev.id, ev.estado, ev.fecha_hora, ev.usuario_responsable,
        ev.id_empleado_responsable, ev.observacion
 FROM logistica.log_evento_tracking ev
-WHERE ev.estado IN ('Preparado', 'Error de stock')
-  AND ev.id_empleado_responsable IS NOT NULL
-ORDER BY ev.id DESC;
+WHERE ev.guia_id = 'GD-54162'
+ORDER BY ev.id;
 ```
 
-El campo `observacion` del evento "Preparado" incluye el número de movimiento de Inventario ("movimiento #N"). Con ese número, Inventario confirma el empleado del egreso. La tabla `inv_movimiento.id_empleado` es de Inventario; el esquema exacto lo confirma ese grupo:
+- **Verificación SQL, lado Inventario** (a ejecutar con el grupo de Inventario; `<N>` es el número de movimiento del evento "Preparado"):
 
 ```sql
--- A ejecutar por el grupo de Inventario (o con su acuerdo)
-SELECT id_movimiento, id_empleado
-FROM <esquema_inventario>.inv_movimiento
-WHERE id_movimiento = <N>;
+-- Columnas revisadas en information_schema el 09-12-2026:
+-- id_movimiento, id_empleado, id_pedido, id_devolucion, fecha_registro, tipo_operacion, estado
+SELECT m.id_movimiento, m.id_empleado, m.id_pedido, m.tipo_operacion, m.estado, m.fecha_registro
+FROM inventario.inv_movimiento m
+WHERE m.id_movimiento = <N>;
+```
+
+Si Inventario no confirma el egreso (no hay número de movimiento), se pueden revisar los movimientos del pedido de la OT:
+
+```sql
+SELECT m.id_movimiento, m.id_empleado, m.tipo_operacion, m.estado, m.fecha_registro
+FROM inventario.inv_movimiento m
+WHERE m.id_pedido = (
+  SELECT ot.id_pedido
+  FROM logistica.log_guia_despacho g
+  JOIN logistica.log_ot_picking ot ON ot.id = g.ot_id
+  WHERE g.id = 'GD-54162'
+)
+ORDER BY m.id_movimiento DESC;
 ```
 
 ---
