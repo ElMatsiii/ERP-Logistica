@@ -28,7 +28,7 @@ import {
   fetchCompraById,
   registrarRecepcionMuelle,
   fetchHistorialRecepciones,
-  fetchEmpleados,
+  fetchReceptores,
   fetchBodegas,
   invalidarCache,
 } from '../api/logisticaApi';
@@ -54,22 +54,20 @@ export const RecepcionMuelle: React.FC = () => {
 
   const { user } = useAuth();
 
-  // Receptor (RRHH) y bodegas de ingreso (Inventario)
+  // Receptor (RRHH: LOG_RECEPCION o LOG_COORDINADOR) y bodegas de ingreso (Inventario)
   const [empleados, setEmpleados] = useState<Empleado[]>([]);
+  const [errorReceptores, setErrorReceptores] = useState<string | null>(null);
   const [receptorId, setReceptorId] = useState<number | null>(null);
   const [bodegas, setBodegas] = useState<Bodega[]>([]);
   const [errorBodegas, setErrorBodegas] = useState<string | null>(null);
   const receptor = empleados.find((e) => e.id_empleado === receptorId) || null;
 
-  // Auto-seleccionar el empleado activo si coincide con el usuario autenticado
+  // Preseleccionar al usuario de la sesión si puede ser receptor. Si no está en la lista, no se elige
+  // a nadie por defecto: el receptor debe seleccionarse a mano (evita registrar a otra persona sin querer).
   useEffect(() => {
-    if (empleados.length > 0) {
+    if (empleados.length > 0 && receptorId === null) {
       const match = empleados.find((e) => e.id_empleado === user.id_empleado);
-      if (match) {
-        setReceptorId(match.id_empleado);
-      } else if (!receptorId) {
-        setReceptorId(empleados[0].id_empleado);
-      }
+      if (match) setReceptorId(match.id_empleado);
     }
   }, [user, empleados]);
 
@@ -109,9 +107,10 @@ export const RecepcionMuelle: React.FC = () => {
   const cargarAuxiliares = async (forzar?: boolean | unknown) => {
     const f = forzar === true;
     try {
-      setEmpleados(await fetchEmpleados(f));
+      setEmpleados(await fetchReceptores(f));
+      setErrorReceptores(null);
     } catch (err: any) {
-      console.error('Error al cargar empleados:', err);
+      setErrorReceptores(err.message || 'No se pudieron cargar los receptores de RRHH.');
     }
     try {
       setBodegas(await fetchBodegas(f));
@@ -713,6 +712,9 @@ export const RecepcionMuelle: React.FC = () => {
                       ))}
                     </select>
                   </div>
+                  {errorReceptores && (
+                    <p className="mt-1 text-[11px] text-red-600" role="alert">{errorReceptores}</p>
+                  )}
                 </div>
 
                 <div>

@@ -187,3 +187,59 @@ describe('Operadores · GET /api/logistica/operadores (controlador)', () => {
     assert.deepEqual(res.body, { error: MENSAJES_OPERADOR.RRHH_NO_DISPONIBLE });
   });
 });
+
+describe('Receptores en muelle · listarReceptores (opción B: solo LOG_RECEPCION o LOG_COORDINADOR)', () => {
+  it('lista solo empleados activos con LOG_RECEPCION o LOG_COORDINADOR, por nombre', async () => {
+    const lista = await servicio().listarReceptores();
+    const ids: number[] = lista.map((r) => r.id_empleado).sort((a, b) => a - b);
+    // (antes del deepEqual: assert.deepEqual estrecha el tipo de `ids`)
+    assert.ok(!ids.includes(E.DESPACHO), 'despacho no recibe en muelle');
+    assert.ok(!ids.includes(E.INACTIVO), 'inactivo no aparece aunque tenga LOG_RECEPCION');
+    assert.ok(!ids.includes(E.ADMINISTRADOR_ERP), 'el Administrador global no cuenta');
+    assert.ok(!ids.includes(E.SIN_ROL_LOGISTICA));
+    assert.deepEqual(ids, [E.COORDINADOR, E.RECEPCION, E.VARIOS_ROLES].sort((a, b) => a - b));
+    const nombres = lista.map((r) => r.nombre);
+    assert.deepEqual(nombres, [...nombres].sort((a, b) => a.localeCompare(b, 'es')));
+  });
+
+  it('misma forma que GET /empleados (cargo siempre con texto) y con el rol con que recibe', async () => {
+    const lista = await servicio().listarReceptores();
+    assert.deepEqual(lista.find((r) => r.id_empleado === E.RECEPCION), {
+      id_empleado: E.RECEPCION, nombre: 'Nicolas Rojas', cargo: 'Encargado de Recepción en Muelle', rol: 'OPERADOR_RECEPCION',
+    });
+    assert.equal(lista.find((r) => r.id_empleado === E.COORDINADOR)?.rol, 'COORDINADOR_LOGISTICA');
+    // Javiera tiene LOG_DESPACHO y LOG_RECEPCION: para recibir cuenta solo LOG_RECEPCION
+    assert.equal(lista.find((r) => r.id_empleado === E.VARIOS_ROLES)?.rol, 'OPERADOR_RECEPCION');
+  });
+
+  it('sin cargo vigente en RRHH → "Sin cargo vigente"', async () => {
+    const cliente = new ClienteRrhhSimulado({
+      empleados: [{ id_empleado: 90009, rut: '9-9', nombre: 'Ana', apellido: 'Paz', email: null, estado: 'activo', cargo: null, roles: ['LOG_RECEPCION'] }],
+      ausencias: [],
+    });
+    assert.deepEqual(await servicio(cliente).listarReceptores(), [
+      { id_empleado: 90009, nombre: 'Ana Paz', cargo: 'Sin cargo vigente', rol: 'OPERADOR_RECEPCION' },
+    ]);
+  });
+
+  it('RRHH no disponible → 503', async () => {
+    await rechazaCon(servicio(rrhhCaido()).listarReceptores(), 503, MENSAJES_OPERADOR.RRHH_NO_DISPONIBLE);
+  });
+
+  it('GET /receptores (controlador): responde la lista y 503 si RRHH no responde', async () => {
+    const res = (): any => {
+      const r: any = { statusCode: 200, body: null };
+      r.status = (c: number) => { r.statusCode = c; return r; };
+      r.json = (b: any) => { r.body = b; return r; };
+      return r;
+    };
+    const ok = res();
+    await new LogisticaController({} as any, servicio()).getReceptores({} as any, ok);
+    assert.equal(ok.statusCode, 200);
+    assert.ok(ok.body.some((r: any) => r.id_empleado === E.RECEPCION));
+
+    const caido = res();
+    await new LogisticaController({} as any, servicio(rrhhCaido())).getReceptores({} as any, caido);
+    assert.equal(caido.statusCode, 503);
+  });
+});

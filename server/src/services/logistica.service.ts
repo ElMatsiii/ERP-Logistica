@@ -24,6 +24,7 @@ import {
   type LineaDespachoInventario,
 } from '../integrations/inventario/index.js';
 import { ValidationError } from './errores.js';
+import { OperadoresService } from './operadores.service.js';
 
 // ValidationError vive en services/errores.ts; se re-exporta para no cambiar las importaciones existentes
 export { ValidationError };
@@ -148,11 +149,14 @@ function aNumeroONulo(valor: unknown): number | null {
 export class LogisticaService {
   private repository: LogisticaRepository;
   private inventarioInyectado?: ClienteInventario;
+  /** Reglas de RRHH para operadores y receptores (integrations/rrhh, respeta RRHH_MODO) */
+  private operadores: OperadoresService;
   private cacheFichas = new Map<number, { ficha: FichaProducto; expira: number }>();
 
-  constructor(repository?: LogisticaRepository, inventario?: ClienteInventario) {
+  constructor(repository?: LogisticaRepository, inventario?: ClienteInventario, operadores?: OperadoresService) {
     this.repository = repository || new LogisticaRepository();
     this.inventarioInyectado = inventario;
+    this.operadores = operadores || new OperadoresService();
   }
 
   /** Cliente de Inventario (real o simulado según INVENTARIO_API_URL); inyectable en tests */
@@ -849,9 +853,8 @@ export class LogisticaService {
       );
     }
 
-    if (!(await this.repository.existeEmpleado(idReceptor))) {
-      throw new ValidationError(`El empleado receptor ${idReceptor} no existe o no está activo en RRHH.`, 422);
-    }
+    // Misma regla que el selector (GET /receptores): activo y con LOG_RECEPCION o LOG_COORDINADOR
+    await this.operadores.validarReceptor(idReceptor);
 
     // Validación 6: Evaluar cantidades con la lógica pura de dominio
     let resultadoDominio;

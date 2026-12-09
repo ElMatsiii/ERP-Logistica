@@ -670,7 +670,7 @@ describe('RRHH · Lecturas unificadas (modo simulado, misma regla que la consult
 
   it('nombresEmpleados: incluye inactivos y omite ids inexistentes', async () => {
     const nombres = await cliente.nombresEmpleados([E.RECEPCION, E.INACTIVO, 999999]);
-    assert.deepEqual([...nombres].sort((a, b) => a[0] - b[0]), [[E.RECEPCION, 'Nicolás Rojas'], [E.INACTIVO, 'Patricio Vera']].sort((a, b) => (a[0] as number) - (b[0] as number)));
+    assert.deepEqual([...nombres].sort((a, b) => a[0] - b[0]), [[E.RECEPCION, 'Nicolas Rojas'], [E.INACTIVO, 'Patricio Vera']].sort((a, b) => (a[0] as number) - (b[0] as number)));
   });
 });
 

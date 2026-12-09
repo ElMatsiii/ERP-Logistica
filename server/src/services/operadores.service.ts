@@ -9,13 +9,22 @@ import { ValidationError } from './errores.js';
  */
 export const ROLES_RRHH_OPERADOR_OT: readonly string[] = ['LOG_DESPACHO', 'LOG_COORDINADOR'];
 
+/**
+ * Roles de RRHH que habilitan a recibir mercadería en muelle (selector de receptor).
+ * Igual que para operar OT, el rol global "Administrador" no cuenta.
+ */
+export const ROLES_RRHH_RECEPTOR: readonly string[] = ['LOG_RECEPCION', 'LOG_COORDINADOR'];
+
 export const MENSAJES_OPERADOR = {
   ID_INVALIDO: 'Debe indicar el operador de la OT (id de empleado de RRHH).',
   NO_EXISTE: (id: number) => `El operador ${id} no existe en RRHH.`,
   INACTIVO: (id: number) => `El operador ${id} no está activo en RRHH.`,
   SIN_ROL: (id: number) => `El empleado ${id} no tiene rol LOG_DESPACHO ni LOG_COORDINADOR en RRHH: no puede operar una OT.`,
   AUSENTE: 'El operador tiene una ausencia registrada en RRHH',
-  RRHH_NO_DISPONIBLE: 'No se pudo consultar RRHH para validar al operador. Intente más tarde.',
+  RRHH_NO_DISPONIBLE: 'No se pudo consultar RRHH. Intente más tarde.',
+  RECEPTOR_NO_EXISTE: (id: number) => `El empleado receptor ${id} no existe o no está activo en RRHH.`,
+  RECEPTOR_SIN_ROL: (id: number) =>
+    `El empleado receptor ${id} no tiene rol LOG_RECEPCION ni LOG_COORDINADOR en RRHH: no puede recibir en muelle.`,
 } as const;
 
 /** Operador validado: listo para guardar en log_ot_picking (id_operador, nombre_operador). */
@@ -33,19 +42,32 @@ export interface OperadorRrhh {
   ausente_hoy: boolean;
 }
 
+/** Empleado que puede ser receptor en muelle (misma forma que GET /empleados: cargo siempre con texto). */
+export interface ReceptorRrhh {
+  id_empleado: number;
+  nombre: string;
+  cargo: string;
+  rol: RolLogistica;
+}
+
 const nombreCompleto = (e: Pick<EmpleadoRrhh, 'nombre' | 'apellido'>) => `${e.nombre ?? ''} ${e.apellido ?? ''}`.trim();
 
 const normalizar = (nombre: string) => nombre.trim().toLowerCase();
-const PERMITIDOS = new Set(ROLES_RRHH_OPERADOR_OT.map(normalizar));
 
 /**
- * Rol de Logística con que el empleado opera OT, considerando solo LOG_DESPACHO y LOG_COORDINADOR
- * (con ambos, coordinador). null si no tiene ninguno, aunque tenga "Administrador".
+ * Rol de Logística del empleado considerando solo los roles de RRHH permitidos (con varios, el de mayor
+ * privilegio, según roles.ts). null si no tiene ninguno, aunque tenga "Administrador".
  */
-function rolDeOperador(e: Pick<EmpleadoRrhh, 'roles'>): RolLogistica | null {
-  const rolesOperativos = (e.roles ?? []).filter((r) => typeof r === 'string' && PERMITIDOS.has(normalizar(r)));
-  return rolLogisticaDesde(rolesOperativos);
+function rolSegun(permitidos: readonly string[]) {
+  const conjunto = new Set(permitidos.map(normalizar));
+  return (e: Pick<EmpleadoRrhh, 'roles'>): RolLogistica | null =>
+    rolLogisticaDesde((e.roles ?? []).filter((r) => typeof r === 'string' && conjunto.has(normalizar(r))));
 }
+
+/** Rol con que opera OT: LOG_DESPACHO o LOG_COORDINADOR */
+const rolDeOperador = rolSegun(ROLES_RRHH_OPERADOR_OT);
+/** Rol con que recibe en muelle: LOG_RECEPCION o LOG_COORDINADOR */
+const rolDeReceptor = rolSegun(ROLES_RRHH_RECEPTOR);
 
 /**
  * Operadores de OT según RRHH (solo LOG_DESPACHO y LOG_COORDINADOR).
@@ -109,7 +131,41 @@ export class OperadoresService {
       .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es') || a.id_empleado - b.id_empleado);
   }
 
-  /** Si RRHH no responde, 503: no es un problema del operador elegido. */
+  /**
+   * Empleados activos que pueden ser receptor en muelle (LOG_RECEPCION o LOG_COORDINADOR), por nombre.
+   * Pobla el selector de la recepción; al registrar, el backend sigue validando al receptor contra RRHH.
+   */
+  async listarReceptores(): Promise<ReceptorRrhh[]> {
+    const activos = await this.leer(() => this.rrhh.listarEmpleados({ soloActivos: true }));
+    return activos
+      .map((e) => ({ empleado: e, rol: rolDeReceptor(e) }))
+      .filter((x): x is { empleado: EmpleadoRrhh; rol: RolLogistica } => x.rol !== null)
+      .map(({ empleado, rol }) => ({
+        id_empleado: empleado.id_empleado,
+        nombre: nombreCompleto(empleado),
+        cargo: empleado.cargo ?? 'Sin cargo vigente',
+        rol,
+      }))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es') || a.id_empleado - b.id_empleado);
+  }
+
+  /**
+   * Valida al receptor de una recepción en muelle con la misma regla que listarReceptores:
+   * activo en RRHH y con LOG_RECEPCION o LOG_COORDINADOR (el Administrador global no cuenta).
+   * Lanza ValidationError 422 (no existe, inactivo o sin rol) o 503 (RRHH no disponible).
+   */
+  async validarReceptor(idEmpleado: number): Promise<{ id_empleado: number; nombre: string }> {
+    const empleado = await this.leer(() => this.rrhh.obtenerEmpleado(idEmpleado));
+    if (!empleado || empleado.estado !== 'activo') {
+      throw new ValidationError(MENSAJES_OPERADOR.RECEPTOR_NO_EXISTE(idEmpleado), 422);
+    }
+    if (!rolDeReceptor(empleado)) {
+      throw new ValidationError(MENSAJES_OPERADOR.RECEPTOR_SIN_ROL(idEmpleado), 422);
+    }
+    return { id_empleado: empleado.id_empleado, nombre: nombreCompleto(empleado) };
+  }
+
+  /** Si RRHH no responde, 503: no es un problema del empleado elegido. */
   private async leer<T>(leer: () => Promise<T>): Promise<T> {
     try {
       return await leer();

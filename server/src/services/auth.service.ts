@@ -73,7 +73,7 @@ export const USUARIOS_LOGISTICA: UsuarioLogistica[] = [
     id_usuario: 24,
     id_empleado: 24,
     username: 'nrojas',
-    nombre: 'Nicolás Rojas',
+    nombre: 'Nicolas Rojas',
     rut: '14.981.452-3',
     cargo: 'Encargado de Recepción en Muelle',
     rol: 'OPERADOR_RECEPCION',

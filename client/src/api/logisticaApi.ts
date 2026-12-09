@@ -342,11 +342,14 @@ export async function registrarRecepcionMuelle(
   return data;
 }
 
-/** Empleados para elegir al receptor en muelle */
-export async function fetchEmpleados(forceRefresh = false): Promise<Empleado[]> {
+/**
+ * Quienes pueden ser receptor en muelle según RRHH (LOG_RECEPCION o LOG_COORDINADOR).
+ * Al registrar la recepción, el servidor vuelve a validar al receptor contra RRHH.
+ */
+export async function fetchReceptores(forceRefresh = false): Promise<Empleado[]> {
   return conCache(
-    'empleados',
-    () => solicitar<Empleado[]>(`${API_BASE}/empleados`, { mensajeError: 'Error al obtener empleados' }),
+    'receptores',
+    () => solicitar<Empleado[]>(`${API_BASE}/receptores`, { mensajeError: 'Error al obtener los receptores de RRHH' }),
     5 * 60 * 1000,
     forceRefresh
   );

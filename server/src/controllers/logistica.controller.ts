@@ -35,6 +35,19 @@ export class LogisticaController {
     }
   };
 
+  /** GET /receptores: quienes pueden recibir en muelle según RRHH (LOG_RECEPCION o LOG_COORDINADOR). */
+  getReceptores = async (_req: Request, res: Response) => {
+    try {
+      res.json(await this.operadores.listarReceptores());
+    } catch (error: any) {
+      if (error instanceof ValidationError) {
+        return res.status(error.statusCode).json({ error: error.message });
+      }
+      console.error('Error al listar receptores:', error);
+      res.status(500).json({ error: 'Error al consultar receptores' });
+    }
+  };
+
   getPedidosPendientes = async (req: Request, res: Response) => {
     try {
       const pedidos = await this.service.getPedidosPendientes();

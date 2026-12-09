@@ -56,12 +56,15 @@ export function createLogisticaRouter(opciones: OpcionesLogisticaRouter): Router
   router.post('/recepciones', requerirPermiso('RECEPCION_MUELLE'), ctrl.registrarRecepcion);
   router.get('/recepciones', ctrl.getHistorialRecepciones);
 
-  // Auxiliares de recepción: receptores (RRHH) y bodegas de ingreso (Inventario)
+  // Auxiliares de recepción: receptores (RRHH: LOG_RECEPCION o LOG_COORDINADOR) y bodegas de ingreso (Inventario)
+  router.get('/receptores', ctrl.getReceptores);
+  router.get('/bodegas', ctrl.getBodegas);
+
+  // Empleados activos de RRHH (todos, consulta del PR #11). El selector de receptor usa /receptores
   router.get('/empleados', ctrl.getEmpleados);
 
   // Operadores de OT según RRHH (rol de despacho o coordinación); ?disponibles=true excluye ausentes hoy
   router.get('/operadores', ctrl.getOperadores);
-  router.get('/bodegas', ctrl.getBodegas);
 
   // 8. Estado de la integración con Inventario (modo real o simulado, y si responde)
   router.get('/integraciones/inventario', ctrl.getEstadoInventario);

@@ -93,7 +93,7 @@ export function empleadosSimuladosPorDefecto(): EmpleadoSimulado[] {
       roles: ['Asistente', 'LOG_DESPACHO', 'LOG_RECEPCION'], usuario: { ...activo },
     },
     {
-      id_empleado: E.RECEPCION, rut: '14.981.452-3', nombre: 'Nicolás', apellido: 'Rojas',
+      id_empleado: E.RECEPCION, rut: '14.981.452-3', nombre: 'Nicolas', apellido: 'Rojas',
       email: 'nrojas@lesgo.test', estado: 'activo', cargo: 'Encargado de Recepción en Muelle',
       roles: ['LOG_RECEPCION'], usuario: { ...activo },
     },
