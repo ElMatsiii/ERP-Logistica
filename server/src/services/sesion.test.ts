@@ -47,7 +47,7 @@ describe('Sesión · Login contra RRHH (POST /api/auth/login)', () => {
       avatar_color: 'bg-emerald-600',
       permisos: ROLES_CONFIG.COORDINADOR_LOGISTICA.permisos,
       descripcion: ROLES_CONFIG.COORDINADOR_LOGISTICA.descripcion,
-      pestañas_permitidas: ['emision', 'tracking', 'recepcion'],
+      pestañas_permitidas: ['emision', 'tracking', 'recepcion', 'analitica'],
     });
     const json = JSON.stringify({ accessToken, usuario });
     assert.doesNotMatch(json, /password|\$2[aby]\$/);

@@ -11,6 +11,8 @@ import {
   IngresoInventario,
   Empleado,
   Bodega,
+  FiltrosKpis,
+  ResumenKpisLogistica,
 } from '../types';
 import { cabecerasDeSesion, notificarNoAutorizado, suscribirCambioSesion } from './sesion';
 
@@ -242,6 +244,7 @@ export async function emitirGuiaDespacho(payload: {
   invalidarCache(`ot_${payload.ot_id}`);
   invalidarCache('cotizar_');
   invalidarCache('tracking');
+  invalidarCache('kpis_');
 
   return data;
 }
@@ -259,6 +262,7 @@ export async function reintentarStockGuia(
   );
 
   invalidarCache('tracking');
+  invalidarCache('kpis_');
   return data;
 }
 
@@ -304,6 +308,7 @@ export async function registrarEventoTracking(
 
   // Invalidar caché de tracking tras nuevo evento
   invalidarCache('tracking');
+  invalidarCache('kpis_');
 
   return data;
 }
@@ -338,6 +343,7 @@ export async function registrarRecepcionMuelle(
   invalidarCache('compras_');
   invalidarCache('compra_');
   invalidarCache('historial_recepciones');
+  invalidarCache('kpis_');
 
   return data;
 }
@@ -369,6 +375,31 @@ export async function fetchHistorialRecepciones(forceRefresh = false): Promise<R
   return conCache(
     'historial_recepciones',
     () => solicitar<RecepcionRegistro[]>(`${API_BASE}/recepciones`, { mensajeError: 'Error al consultar historial de recepciones' }),
+    20 * 1000,
+    forceRefresh
+  );
+}
+
+/** KPIs operativos y gerenciales del módulo (solo Coordinador General) */
+export async function fetchKpis(
+  filtros: FiltrosKpis = {},
+  forceRefresh = false
+): Promise<ResumenKpisLogistica> {
+  const params = new URLSearchParams();
+  if (filtros.desde) params.append('desde', filtros.desde);
+  if (filtros.hasta) params.append('hasta', filtros.hasta);
+  if (filtros.transportista_id) params.append('transportista_id', String(filtros.transportista_id));
+  if (filtros.incluir_historicas !== undefined) {
+    params.append('incluir_historicas', String(filtros.incluir_historicas));
+  }
+
+  const query = params.toString();
+  const url = query ? `${API_BASE}/kpis?${query}` : `${API_BASE}/kpis`;
+  const key = `kpis_${query}`;
+
+  return conCache(
+    key,
+    () => solicitar<ResumenKpisLogistica>(url, { mensajeError: 'Error al consultar indicadores KPI de logística' }),
     20 * 1000,
     forceRefresh
   );

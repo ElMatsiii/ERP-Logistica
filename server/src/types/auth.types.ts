@@ -1,5 +1,7 @@
 export type RolLogistica = 'COORDINADOR_LOGISTICA' | 'OPERADOR_DESPACHO' | 'OPERADOR_RECEPCION';
 
+export type PestanaLogistica = 'emision' | 'tracking' | 'recepcion' | 'analitica';
+
 export type PermisoLogistica =
   | 'EMITIR_GUIA'
   | 'ANULAR_GUIA'
@@ -7,7 +9,8 @@ export type PermisoLogistica =
   | 'RECEPCION_MUELLE'
   | 'ACTUALIZAR_TRACKING'
   | 'REINTENTAR_STOCK'
-  | 'VER_COSTOS';
+  | 'VER_COSTOS'
+  | 'VER_ANALITICA';
 
 export interface UsuarioLogistica {
   id_usuario: number;
@@ -22,7 +25,7 @@ export interface UsuarioLogistica {
   avatar_color: string;
   permisos: PermisoLogistica[];
   descripcion: string;
-  pestañas_permitidas: ('emision' | 'tracking' | 'recepcion')[];
+  pestañas_permitidas: PestanaLogistica[];
 }
 
 export interface RolConfig {
@@ -30,5 +33,5 @@ export interface RolConfig {
   nombre: string;
   descripcion: string;
   permisos: PermisoLogistica[];
-  pestañas_permitidas: ('emision' | 'tracking' | 'recepcion')[];
+  pestañas_permitidas: PestanaLogistica[];
 }

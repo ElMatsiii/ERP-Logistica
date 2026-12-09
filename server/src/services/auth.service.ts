@@ -13,8 +13,9 @@ export const ROLES_CONFIG: Record<RolLogistica, RolConfig> = {
       'ACTUALIZAR_TRACKING',
       'REINTENTAR_STOCK',
       'VER_COSTOS',
+      'VER_ANALITICA',
     ],
-    pestañas_permitidas: ['emision', 'tracking', 'recepcion'],
+    pestañas_permitidas: ['emision', 'tracking', 'recepcion', 'analitica'],
   },
   OPERADOR_DESPACHO: {
     rol: 'OPERADOR_DESPACHO',

@@ -26,6 +26,7 @@ import {
 } from '../integrations/inventario/index.js';
 import { ValidationError } from './errores.js';
 import { OperadoresService } from './operadores.service.js';
+import { calcularDashboardKpis, type FiltrosKpis } from '../domain/kpis.js';
 
 // ValidationError vive en services/errores.ts; se re-exporta para no cambiar las importaciones existentes
 export { ValidationError };
@@ -1034,5 +1035,24 @@ export class LogisticaService {
     } catch (err) {
       throw errorDeInventario(err, 'consultar las bodegas');
     }
+  }
+
+  /**
+   * Calcula el tablero de KPIs logísticos (OTD, FADR, lead times, fletes, picking y muelle)
+   * aplicando filtros opcionales de rango de fechas, transportista y carga histórica.
+   */
+  async getKpis(filtros: FiltrosKpis = {}) {
+    if (filtros.desde && !/^\d{4}-\d{2}-\d{2}$/.test(filtros.desde)) {
+      throw new ValidationError('El parámetro "desde" debe tener formato YYYY-MM-DD.', 400);
+    }
+    if (filtros.hasta && !/^\d{4}-\d{2}-\d{2}$/.test(filtros.hasta)) {
+      throw new ValidationError('El parámetro "hasta" debe tener formato YYYY-MM-DD.', 400);
+    }
+    if (filtros.desde && filtros.hasta && filtros.desde > filtros.hasta) {
+      throw new ValidationError('La fecha "desde" no puede ser posterior a la fecha "hasta".', 400);
+    }
+
+    const datos = await this.repository.getDatosParaKpis();
+    return calcularDashboardKpis(datos, filtros);
   }
 }

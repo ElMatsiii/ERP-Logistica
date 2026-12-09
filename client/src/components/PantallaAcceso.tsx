@@ -134,7 +134,13 @@ const BloqueUsuariosSimulados: React.FC = () => {
               <div className="flex flex-wrap gap-1 mt-1">
                 {u.pestañas_permitidas.map((tab) => (
                   <span key={tab} className="text-[10px] font-medium bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded border border-slate-200">
-                    {tab === 'emision' ? 'Emisión' : tab === 'tracking' ? 'Tracking' : 'Muelle'}
+                    {tab === 'emision'
+                      ? 'Emisión'
+                      : tab === 'tracking'
+                      ? 'Tracking'
+                      : tab === 'recepcion'
+                      ? 'Muelle'
+                      : 'Analítica'}
                   </span>
                 ))}
               </div>

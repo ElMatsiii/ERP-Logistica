@@ -28,3 +28,29 @@ export function urlPortalRrhh(): string | null {
     return null;
   }
 }
+
+/**
+ * URL pública/embed de Power BI configurada vía VITE_POWERBI_EMBED_URL.
+ * Solo acepta HTTPS de dominios de Power BI / Microsoft Fabric.
+ */
+export function validarUrlPowerBi(valor: string | undefined | null): string | null {
+  const limpio = valor?.trim();
+  if (!limpio) return null;
+  try {
+    const url = new URL(limpio);
+    if (url.protocol !== 'https:') return null;
+    const host = url.hostname.toLowerCase();
+    const permitido =
+      host === 'app.powerbi.com' ||
+      host.endsWith('.powerbi.com') ||
+      host === 'app.fabric.microsoft.com' ||
+      host.endsWith('.fabric.microsoft.com');
+    return permitido ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function urlPowerBiEnv(): string | null {
+  return validarUrlPowerBi(import.meta.env.VITE_POWERBI_EMBED_URL);
+}

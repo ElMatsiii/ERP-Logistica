@@ -256,4 +256,31 @@ export class LogisticaController {
     const estado = await obtenerClienteInventario().verificarConexion();
     res.status(estado.ok ? 200 : 503).json(estado);
   };
+
+  /** GET /kpis: Indicadores operativos y gerenciales del módulo (solo Coordinador). */
+  getKpis = async (req: Request, res: Response) => {
+    try {
+      const desde = typeof req.query.desde === 'string' ? req.query.desde.trim() : undefined;
+      const hasta = typeof req.query.hasta === 'string' ? req.query.hasta.trim() : undefined;
+      const transpRaw = typeof req.query.transportista_id === 'string' ? Number(req.query.transportista_id) : undefined;
+      const transportista_id =
+        transpRaw !== undefined && Number.isInteger(transpRaw) && transpRaw > 0 ? transpRaw : undefined;
+      const incluirRaw = typeof req.query.incluir_historicas === 'string' ? req.query.incluir_historicas.toLowerCase() : undefined;
+      const incluir_historicas = incluirRaw === 'false' ? false : true;
+
+      const kpis = await this.service.getKpis({
+        desde,
+        hasta,
+        transportista_id,
+        incluir_historicas,
+      });
+      res.json(kpis);
+    } catch (error: any) {
+      if (error instanceof ValidationError) {
+        return res.status(error.statusCode).json({ error: error.message });
+      }
+      console.error('Error al calcular KPIs logísticos:', error);
+      res.status(500).json({ error: 'Error interno al calcular los KPIs de logística', detalle: error.message });
+    }
+  };
 }
