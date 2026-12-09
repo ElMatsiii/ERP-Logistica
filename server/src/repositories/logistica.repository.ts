@@ -98,55 +98,90 @@ const EMPLEADOS_FALLBACK = [
 ];
 
 /**
- * Estados de compras.compras_oc en que la OC admite recepciones. Es la misma regla que
- * aplica Inventario en POST /movimientos/recepcion: otra OC responde 409.
+ * Estados de OC que admiten recepciones. Son los únicos que muestran las vistas de Compras
+ * (compras.v_oc_recepcion*), y la misma regla que aplica Inventario en POST /movimientos/recepcion.
  */
 export const ESTADOS_OC_RECEPCIONABLES = ['EMITIDA', 'CON_PROBLEMAS'] as const;
+
+/**
+ * Línea de una OC: una por producto (si Compras lo repite, se suman). El saldo lo calcula Compras
+ * sumando todas las recepciones de la OC: apta = recibida − dañada; pendiente = max(esperada − apta, 0).
+ */
+export interface LineaOrdenCompraCompras {
+  id: number;
+  id_oc: number;
+  id_producto: number;
+  /** Unidades pedidas */
+  cantidad_esperada: number;
+  /** Σ recibidas en todas las recepciones de la OC */
+  cantidad_recibida: number;
+  /** Σ dañadas en todas las recepciones de la OC */
+  cantidad_danada: number;
+  /** recibida − dañada: lo que ya entró a Inventario */
+  cantidad_apta: number;
+  /** Lo que falta recibir: tope de cantidad_recibida en la próxima recepción */
+  cantidad_pendiente: number;
+}
 
 /** OC de Compras con sus líneas, en la forma que usan el servicio y el cliente */
 export interface OrdenCompraCompras {
   id_oc: number;
+  /** OC-AAAA-NNNNN: el número que trae la guía del proveedor */
+  folio: string;
   id_proveedor: number;
   proveedor: string | null;
+  /** RUT del proveedor (76123456-0) */
+  rut_nit: string | null;
   estado: string;
   fecha_emision: Date | null;
-  fecha_entrega_esperada: Date | null;
-  detalles: Array<{ id: number; id_oc: number; id_producto: number; cantidad_esperada: number }>;
+  /** Día comprometido por el proveedor (YYYY-MM-DD, sin hora); null si la OC no lo indica */
+  fecha_entrega_esperada: string | null;
+  /** Día (hora de Chile, YYYY-MM-DD) de la última recepción; null si todavía no hay ninguna */
+  fecha_ultima_recepcion: string | null;
+  detalles: LineaOrdenCompraCompras[];
 }
 
 /*
- * Maestros de otros módulos: rrhh.empleado (RRHH) y compras.compras_oc (Compras).
+ * Maestros de otros módulos: rrhh.empleado (RRHH) y las vistas de Compras.
  * Logística solo los lee: siempre SELECT con Prisma.sql y valores como parámetros.
  * rrhh.* se lee únicamente a través del adaptador integrations/rrhh (ver this.rrhh).
  * Nunca se escribe en esos esquemas (el estado de la OC lo mantiene Compras).
  */
 
-/** OC con proveedor y líneas; una línea por producto (si Compras lo repite, se suman) */
+/**
+ * OC que admiten recepción, desde las vistas de Compras (docs/integracion-compras.md §4):
+ * compras.v_oc_recepcion (una fila por OC, solo EMITIDA o CON_PROBLEMAS) y
+ * compras.v_oc_recepcion_detalle (una fila por producto, con su saldo).
+ * fecha_entrega_esperada y fecha_ultima_recepcion son date: se leen como texto (YYYY-MM-DD) para
+ * que el día no se corra al pasar por UTC ni por la zona horaria del navegador.
+ */
 const SQL_OC_COMPRAS = Prisma.sql`
   SELECT oc.id_oc,
+         oc.folio,
          oc.id_proveedor,
-         pr.razon_social::text AS proveedor,
+         oc.proveedor,
+         oc.rut_nit,
          oc.estado::text AS estado,
          oc.fecha_emision,
-         oc.fecha_entrega_esperada::timestamp AS fecha_entrega_esperada,
+         oc.fecha_entrega_esperada::text AS fecha_entrega_esperada,
+         oc.fecha_ultima_recepcion::text AS fecha_ultima_recepcion,
          COALESCE(det.detalles, '[]'::json) AS detalles
-  FROM compras.compras_oc oc
-  LEFT JOIN compras.compras_proveedor pr ON pr.id_proveedor = oc.id_proveedor
+  FROM compras.v_oc_recepcion oc
   LEFT JOIN LATERAL (
     SELECT json_agg(
              json_build_object(
-               'id', l.id_detalle,
-               'id_oc', oc.id_oc,
-               'id_producto', l.id_producto,
-               'cantidad_esperada', l.cantidad
-             ) ORDER BY l.id_producto
+               'id', d.id,
+               'id_oc', d.id_oc,
+               'id_producto', d.id_producto,
+               'cantidad_esperada', d.cantidad_esperada,
+               'cantidad_recibida', d.cantidad_recibida,
+               'cantidad_danada', d.cantidad_danada,
+               'cantidad_apta', d.cantidad_apta,
+               'cantidad_pendiente', d.cantidad_pendiente
+             ) ORDER BY d.id_producto
            ) AS detalles
-    FROM (
-      SELECT min(d.id_detalle) AS id_detalle, d.id_producto, sum(d.cantidad)::int AS cantidad
-      FROM compras.compras_detalle d
-      WHERE d.id_oc = oc.id_oc AND d.id_producto IS NOT NULL
-      GROUP BY d.id_producto
-    ) l
+    FROM compras.v_oc_recepcion_detalle d
+    WHERE d.id_oc = oc.id_oc
   ) det ON true`;
 
 /**
@@ -831,7 +866,8 @@ export class LogisticaRepository {
   }
 
   /**
-   * Una OC de Compras por su ID, en cualquier estado (null si no existe).
+   * Una OC de Compras por su ID, solo si admite recepciones: la vista no muestra las OC
+   * en otros estados (COMPLETADA, CANCELADA, BORRADOR), así que para ellas responde null.
    * Sin base responde con las OC de ejemplo en memoria, salvo con `respaldoEnMemoria: false`:
    * así la lee la recepción en muelle, que no puede validar contra una OC de ejemplo.
    */

@@ -10,6 +10,7 @@ import {
   validarCantidadRecolectada,
   evaluarEstadoPickingOt,
   evaluarRecepcionOc,
+  validarRecepcionContraPendiente,
 } from './cubicacion.js';
 
 describe('ELT-34 · Tests Unitarios de Dominio (Logística y Transporte)', () => {
@@ -147,6 +148,73 @@ describe('ELT-34 · Tests Unitarios de Dominio (Logística y Transporte)', () =>
       ]);
       assert.equal(recepcion.estado_recepcion, 'PARCIAL');
       assert.equal(recepcion.total_apto_inventario, 10);
+    });
+  });
+
+  describe('7. Recepción contra lo pendiente de la OC (L3)', () => {
+    // pendiente = pedida − Σ(recibida − dañada) de todas las recepciones de la OC, mínimo 0
+    const saldo = new Map([
+      [75192, 4],
+      [75288, 0],
+    ]);
+
+    it('rechaza un producto repetido dentro de la recepción', () => {
+      assert.throws(
+        () =>
+          validarRecepcionContraPendiente(
+            [
+              { id_producto: 75192, cantidad_esperada: 4, cantidad_recibida: 1, cantidad_danada: 0 },
+              { id_producto: 75192, cantidad_esperada: 4, cantidad_recibida: 1, cantidad_danada: 0 },
+            ],
+            saldo
+          ),
+        /El producto 75192 viene más de una vez/
+      );
+    });
+
+    it('rechaza recibir más de lo pendiente', () => {
+      assert.throws(
+        () =>
+          validarRecepcionContraPendiente(
+            [{ id_producto: 75192, cantidad_esperada: 10, cantidad_recibida: 5, cantidad_danada: 0 }],
+            saldo
+          ),
+        { message: 'Del producto 75192 faltan 4 unidades; no se pueden recibir 5.' }
+      );
+    });
+
+    it('rechaza recibir un producto cuyo pendiente ya es 0', () => {
+      assert.throws(
+        () =>
+          validarRecepcionContraPendiente(
+            [{ id_producto: 75288, cantidad_esperada: 3, cantidad_recibida: 1, cantidad_danada: 0 }],
+            saldo
+          ),
+        { message: 'Del producto 75288 ya se recibió todo lo pedido en la OC.' }
+      );
+    });
+
+    it('descarta las líneas sin pendiente en las que no llegó nada', () => {
+      const lineas = validarRecepcionContraPendiente(
+        [
+          { id_producto: 75192, cantidad_esperada: 4, cantidad_recibida: 2, cantidad_danada: 0 },
+          { id_producto: 75288, cantidad_esperada: 3, cantidad_recibida: 0, cantidad_danada: 0 },
+        ],
+        saldo
+      );
+      assert.deepEqual(lineas.map((l) => l.id_producto), [75192]);
+      // Lo que queda se puede evaluar: ninguna línea llega con esperada 0
+      assert.equal(evaluarRecepcionOc(lineas).estado_recepcion, 'PARCIAL');
+    });
+
+    it('reemplaza la cantidad_esperada del cliente por el pendiente y conserva el resto de la línea', () => {
+      const lineas = validarRecepcionContraPendiente(
+        [{ id_producto: 75192, id_bodega: 2, cantidad_esperada: 99, cantidad_recibida: 4, cantidad_danada: 1, motivo_dano: 'Caja rota' }],
+        saldo
+      );
+      assert.deepEqual(lineas, [
+        { id_producto: 75192, id_bodega: 2, cantidad_esperada: 4, cantidad_recibida: 4, cantidad_danada: 1, motivo_dano: 'Caja rota' },
+      ]);
     });
   });
 });

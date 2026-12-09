@@ -141,8 +141,6 @@ sequenceDiagram
 ## Compras <-> Logística: Recepción Física de Mercadería de Proveedores
 
 > **Integración solo por lectura de base de datos.** No hay API REST entre Compras y Logística. Logística lee las vistas `compras.v_oc_recepcion` (una fila por OC) y `compras.v_oc_recepcion_detalle` (una fila por producto, con la cantidad que falta recibir), y nunca escribe en el schema `compras`. Compras lee las actas de `logistica.log_recepcion` y `log_recepcion_detalle`, y con ellas actualiza el estado de la OC. Detalle del contrato en `docs/integracion-compras.md`.
->
-> **Transición:** la lectura por vistas entra en vigor cuando Compras cree `compras.v_oc_recepcion` y `compras.v_oc_recepcion_detalle` en la base compartida. Hasta entonces, el servidor de Logística lee `compras.compras_oc` directamente.
 
 ### Output *(lo que Compras le entrega a Logística / lo que Logística necesita recibir)*:
 * **Orden de Compra formal emitida y autorizada** *(Tabla: `compras.compras_oc.id_oc`, `compras_oc.folio`, `compras_oc.estado = 'EMITIDA' / 'CON_PROBLEMAS'`)*. Los estados de una OC son `BORRADOR`, `EMITIDA`, `COMPLETADA`, `CON_PROBLEMAS` y `CANCELADA`, pero las vistas solo muestran a Logística las `EMITIDA` y las `CON_PROBLEMAS` (llegó incompleta o con daños, y todavía puede llegar el resto)
