@@ -1,6 +1,5 @@
 import { prisma } from '../lib/prisma.js';
 import { obtenerClienteRrhh, RrhhError, type ClienteRrhh, type EmpleadoSeleccionable } from '../integrations/rrhh/index.js';
-import { asignarResponsable, crearDetectorColumna, SQL_EXISTE_COLUMNA_RESPONSABLE } from './responsable-evento.js';
 import { EstadoOT, Prisma } from '@prisma/client';
 import {
   mockOts,
@@ -156,15 +155,6 @@ const SQL_OC_COMPRAS = Prisma.sql`
 function esErrorDeConexionRrhh(err: unknown): boolean {
   return esErrorDeConexion(err instanceof RrhhError ? err.cause : err);
 }
-
-/**
- * ¿Existe ya log_evento_tracking.id_empleado_responsable (db/ddl/005)? Uno por proceso:
- * el "sí" se recuerda y el "no" se vuelve a comprobar cada minuto (ver responsable-evento.ts).
- */
-const columnaResponsable = crearDetectorColumna(async () => {
-  const filas = await prisma.$queryRaw<Array<{ existe: boolean }>>(SQL_EXISTE_COLUMNA_RESPONSABLE);
-  return filas[0]?.existe === true;
-});
 
 export class LogisticaRepository {
   /**
@@ -541,8 +531,6 @@ export class LogisticaRepository {
    */
   async emitirGuiaTransaccional(data: EmisionGuiaData) {
     try {
-      // Antes de abrir la transacción, para no alargarla
-      const guardarIdResponsable = await columnaResponsable.disponible();
       return await prisma.$transaction(async (tx: any) => {
         // 1. Crear la Guía de Despacho
         const guiaCreada = await tx.log_guia_despacho.create({
@@ -576,15 +564,15 @@ export class LogisticaRepository {
         }
 
         // 3. Registrar el evento inicial en la bitácora de seguimiento
-        const eventoInicial = await tx.log_evento_tracking.create({
+        await tx.log_evento_tracking.create({
           data: {
             guia_id: data.guia_id,
             estado: data.estado_inicial,
             usuario_responsable: data.responsable.nombre,
+            id_empleado_responsable: data.responsable.id_empleado,
             observacion: `Guía creada para OT ${data.ot_id} con tracking ${data.num_seguimiento}. Esperando que Inventario confirme el egreso de stock.`,
           },
         });
-        await asignarResponsable(tx, guardarIdResponsable, eventoInicial.id, data.responsable.id_empleado);
 
         // Retornar la guía con todas sus relaciones
         return tx.log_guia_despacho.findUnique({
@@ -627,6 +615,7 @@ export class LogisticaRepository {
             estado: data.estado_inicial,
             fecha_hora: new Date().toISOString(),
             usuario_responsable: data.responsable.nombre,
+            id_empleado_responsable: data.responsable.id_empleado,
             observacion: `Guía creada para OT ${data.ot_id} con tracking ${data.num_seguimiento}. Esperando que Inventario confirme el egreso de stock.`,
           },
         ],
@@ -761,18 +750,17 @@ export class LogisticaRepository {
     observacion: string
   ) {
     try {
-      const guardarIdResponsable = await columnaResponsable.disponible();
       return await prisma.$transaction(async (tx: any) => {
-        // 1. Insertar nuevo evento
+        // 1. Insertar nuevo evento (nombre e id_empleado de quien lo registra)
         const nuevoEvento = await tx.log_evento_tracking.create({
           data: {
             guia_id,
             estado,
             usuario_responsable: responsable.nombre,
+            id_empleado_responsable: responsable.id_empleado,
             observacion,
           },
         });
-        await asignarResponsable(tx, guardarIdResponsable, nuevoEvento.id, responsable.id_empleado);
 
         // 2. Actualizar campo denormalizado en la guía
         const guiaActualizada = await tx.log_guia_despacho.update({
@@ -811,6 +799,7 @@ export class LogisticaRepository {
         estado,
         fecha_hora: new Date().toISOString(),
         usuario_responsable: responsable.nombre,
+        id_empleado_responsable: responsable.id_empleado,
         observacion,
       };
 

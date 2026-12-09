@@ -221,6 +221,8 @@ model log_evento_tracking {
   fecha_hora         DateTime          @default(now())
   usuario_responsable String
   observacion        String
+  // rrhh.empleado de quien registró el evento (FK en db/ddl/005, fuera de Prisma). Nulo en eventos antiguos.
+  id_empleado_responsable Int?
 
   guia               log_guia_despacho @relation(fields: [guia_id], references: [id], onDelete: Cascade)
 
