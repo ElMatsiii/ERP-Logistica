@@ -224,9 +224,11 @@ export class LogisticaRepository {
   /**
    * Obtiene la lista de órdenes de trabajo disponibles (picking) con datos de cliente y dirección.
    */
+  /** OT que todavía no tienen guía (un pedido se despacha en una sola guía). */
   async getPedidosPendientes() {
     try {
       return await prisma.log_ot_picking.findMany({
+        where: { guias: { none: {} } },
         include: {
           direccion: {
             include: {
@@ -253,7 +255,8 @@ export class LogisticaRepository {
       });
     } catch (err) {
       // Fallback si la BD no está corriendo en el host local
-      return this.fallbackOts;
+      const conGuia = new Set(this.fallbackGuias.map((g: any) => g.ot_id));
+      return this.fallbackOts.filter((ot) => !conGuia.has(ot.id));
     }
   }
 
