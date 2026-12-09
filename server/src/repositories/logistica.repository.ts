@@ -134,7 +134,8 @@ export interface OrdenCompraCompras {
   rut_nit: string | null;
   estado: string;
   fecha_emision: Date | null;
-  fecha_entrega_esperada: Date | null;
+  /** Día comprometido por el proveedor (YYYY-MM-DD, sin hora); null si la OC no lo indica */
+  fecha_entrega_esperada: string | null;
   /** Día (hora de Chile, YYYY-MM-DD) de la última recepción; null si todavía no hay ninguna */
   fecha_ultima_recepcion: string | null;
   detalles: LineaOrdenCompraCompras[];
@@ -151,7 +152,8 @@ export interface OrdenCompraCompras {
  * OC que admiten recepción, desde las vistas de Compras (docs/integracion-compras.md §4):
  * compras.v_oc_recepcion (una fila por OC, solo EMITIDA o CON_PROBLEMAS) y
  * compras.v_oc_recepcion_detalle (una fila por producto, con su saldo).
- * fecha_ultima_recepcion es date: se lee como texto para que el día no se corra al pasar por UTC.
+ * fecha_entrega_esperada y fecha_ultima_recepcion son date: se leen como texto (YYYY-MM-DD) para
+ * que el día no se corra al pasar por UTC ni por la zona horaria del navegador.
  */
 const SQL_OC_COMPRAS = Prisma.sql`
   SELECT oc.id_oc,
@@ -161,7 +163,7 @@ const SQL_OC_COMPRAS = Prisma.sql`
          oc.rut_nit,
          oc.estado::text AS estado,
          oc.fecha_emision,
-         oc.fecha_entrega_esperada::timestamp AS fecha_entrega_esperada,
+         oc.fecha_entrega_esperada::text AS fecha_entrega_esperada,
          oc.fecha_ultima_recepcion::text AS fecha_ultima_recepcion,
          COALESCE(det.detalles, '[]'::json) AS detalles
   FROM compras.v_oc_recepcion oc

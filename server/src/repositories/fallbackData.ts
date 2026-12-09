@@ -376,7 +376,7 @@ export const mockComprasOc: any[] = [
     rut_nit: '76482913-1',
     estado: 'EMITIDA',
     fecha_emision: '2026-10-20T15:00:00Z',
-    fecha_entrega_esperada: '2026-10-30T00:00:00Z',
+    fecha_entrega_esperada: '2026-10-30',
     fecha_ultima_recepcion: null,
     detalles: [
       lineaSinRecepcion(19, 11, 17, '75309-1', 'Republic Gunship', 3),
@@ -391,7 +391,7 @@ export const mockComprasOc: any[] = [
     rut_nit: '77105348-3',
     estado: 'EMITIDA',
     fecha_emision: '2026-10-08T19:00:00Z',
-    fecha_entrega_esperada: '2026-11-10T00:00:00Z',
+    fecha_entrega_esperada: '2026-11-10',
     fecha_ultima_recepcion: null,
     detalles: [
       lineaSinRecepcion(15, 8, 32, '76210-1', 'Hulkbuster', 4),
@@ -406,7 +406,7 @@ export const mockComprasOc: any[] = [
     rut_nit: '76930271-9',
     estado: 'EMITIDA',
     fecha_emision: '2026-09-28T18:00:00Z',
-    fecha_entrega_esperada: '2026-11-05T00:00:00Z',
+    fecha_entrega_esperada: '2026-11-05',
     fecha_ultima_recepcion: null,
     detalles: [
       lineaSinRecepcion(11, 6, 3, '60470-1', 'Explorer Train', 6),
@@ -421,7 +421,7 @@ export const mockComprasOc: any[] = [
     rut_nit: '76482913-1',
     estado: 'EMITIDA',
     fecha_emision: '2026-09-17T15:00:00Z',
-    fecha_entrega_esperada: '2026-10-10T00:00:00Z',
+    fecha_entrega_esperada: '2026-10-10',
     fecha_ultima_recepcion: null,
     detalles: [
       lineaSinRecepcion(7, 4, 31, '76269-1', 'Avengers Tower', 3),
@@ -438,7 +438,7 @@ export const mockComprasOc: any[] = [
     rut_nit: '96547120-0',
     estado: 'CON_PROBLEMAS',
     fecha_emision: '2026-09-10T18:00:00Z',
-    fecha_entrega_esperada: '2026-09-22T00:00:00Z',
+    fecha_entrega_esperada: '2026-09-22',
     fecha_ultima_recepcion: '2026-09-24',
     detalles: [
       {

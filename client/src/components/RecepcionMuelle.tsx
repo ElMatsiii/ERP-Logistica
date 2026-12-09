@@ -52,6 +52,13 @@ const pendienteDe = (d: DetalleOrdenCompra): number => Math.max(0, Number(d.cant
 // Número de OC que trae la guía del proveedor (OC-2026-00014). Si faltara, se usa el id.
 const etiquetaOc = (oc: Pick<OrdenCompra, 'id_oc' | 'folio'>): string => oc.folio || `OC-${oc.id_oc}`;
 
+// Día sin hora (YYYY-MM-DD) a DD-MM-AAAA. No pasa por Date: así no se corre al día anterior por
+// la zona horaria del navegador. Si el texto no tiene esa forma, se muestra tal cual.
+const formatearDia = (dia: string): string => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dia);
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : dia;
+};
+
 export const RecepcionMuelle: React.FC = () => {
   // Estados para datos
   const [compras, setCompras] = useState<OrdenCompra[]>([]);
@@ -162,7 +169,8 @@ export const RecepcionMuelle: React.FC = () => {
       });
       setConteoLineas(inicial);
       setErrorRecepcion(null);
-      setExitoRecepcion(null);
+      // El aviso de recepción confirmada no se borra aquí: este efecto también corre cuando
+      // cargarDatos trae la lista nueva después de confirmar. Se cierra a mano o al elegir otra OC.
     }
   }, [ocSeleccionadaId, compras, bodegas]);
 
@@ -457,7 +465,10 @@ export const RecepcionMuelle: React.FC = () => {
                 </label>
                 <select
                   value={ocSeleccionadaId || ''}
-                  onChange={(e) => setOcSeleccionadaId(Number(e.target.value))}
+                  onChange={(e) => {
+                    setOcSeleccionadaId(Number(e.target.value));
+                    setExitoRecepcion(null);
+                  }}
                   className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 bg-white text-slate-800 text-sm font-medium focus:ring-2 focus:ring-[#e52521] focus:border-[#e52521] transition-all"
                 >
                   {compras.map((c) => (
@@ -489,7 +500,7 @@ export const RecepcionMuelle: React.FC = () => {
                     <span className="text-slate-400 block font-medium">Fecha Esperada:</span>
                     <span className="font-bold text-slate-800 flex items-center mt-0.5">
                       <Calendar className="w-3.5 h-3.5 mr-1 text-slate-500" />
-                      {ocActual.fecha_entrega_esperada ? new Date(ocActual.fecha_entrega_esperada).toLocaleDateString() : 'Inmediata'}
+                      {ocActual.fecha_entrega_esperada ? formatearDia(ocActual.fecha_entrega_esperada) : 'Inmediata'}
                     </span>
                   </div>
                   <div>

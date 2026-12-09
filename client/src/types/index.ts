@@ -209,7 +209,8 @@ export interface OrdenCompra {
   rut_nit: string | null;
   estado: string;
   fecha_emision?: string;
-  fecha_entrega_esperada?: string;
+  /** Día comprometido por el proveedor (YYYY-MM-DD, sin hora); null si la OC no lo indica */
+  fecha_entrega_esperada: string | null;
   /** Día (hora de Chile, YYYY-MM-DD) de la última recepción; null si todavía no hay ninguna */
   fecha_ultima_recepcion: string | null;
   detalles: DetalleOrdenCompra[];

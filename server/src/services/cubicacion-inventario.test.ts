@@ -116,6 +116,7 @@ describe('Cubicación con el maestro de Inventario (Fase 5)', () => {
         proveedor: 'LEGO',
         rut_nit: '76123456-0',
         estado: 'CON_PROBLEMAS',
+        fecha_entrega_esperada: '2026-11-15',
         fecha_ultima_recepcion: '2026-11-20',
         detalles: [
           { id: 1, id_oc: 1, id_producto: 112, cantidad_esperada: 5, cantidad_recibida: 4, cantidad_danada: 1, cantidad_apta: 3, cantidad_pendiente: 2 },
@@ -135,6 +136,7 @@ describe('Cubicación con el maestro de Inventario (Fase 5)', () => {
     // Folio, RUT, fecha y saldo de la vista llegan intactos al cliente
     assert.equal(oc.folio, 'OC-2026-00001');
     assert.equal(oc.rut_nit, '76123456-0');
+    assert.equal(oc.fecha_entrega_esperada, '2026-11-15');
     assert.equal(oc.fecha_ultima_recepcion, '2026-11-20');
     assert.deepEqual(
       oc.detalles.map((d: any) => [d.cantidad_esperada, d.cantidad_recibida, d.cantidad_danada, d.cantidad_apta, d.cantidad_pendiente]),
