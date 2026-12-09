@@ -5,7 +5,45 @@ dotenv.config();
 
 const prisma = new PrismaClient();
 
+// Hosts considerados locales. 'postgres' es el nombre del servicio de base de datos en
+// docker-compose.yml: si se renombra ese servicio, actualizar también esta lista.
+const HOSTS_LOCALES = ['localhost', '127.0.0.1', 'postgres'];
+
+/**
+ * Detiene el seed si DATABASE_URL no apunta a una base local, salvo SEED_PERMITIR_REMOTO=1.
+ * El seed borra tablas completas: corrido contra la base compartida destruye datos reales
+ * de Logística y de los módulos vecinos que los leen.
+ */
+export function verificarBaseLocal(
+  databaseUrl: string | undefined = process.env.DATABASE_URL,
+  permitirRemoto: string | undefined = process.env.SEED_PERMITIR_REMOTO
+): void {
+  if (permitirRemoto === '1') {
+    console.warn('[WARN] SEED_PERMITIR_REMOTO=1: se omite la verificación de base local.');
+    return;
+  }
+
+  let host = '';
+  try {
+    host = new URL(databaseUrl ?? '').hostname;
+  } catch {
+    // URL ausente o inválida: no se puede confirmar que sea local
+  }
+
+  if (!HOSTS_LOCALES.includes(host)) {
+    throw new Error(
+      `El seed se detuvo: DATABASE_URL apunta a "${host || '(vacía o inválida)'}", que no es una base local ` +
+        `(${HOSTS_LOCALES.join(', ')}).\n` +
+        'El seed BORRA los datos de las tablas de logística antes de cargar los de prueba, ' +
+        'por eso no se usa contra la base compartida.\n' +
+        'Si de verdad quieres ejecutarlo contra esta base, vuelve a correrlo con SEED_PERMITIR_REMOTO=1.'
+    );
+  }
+}
+
 export async function main() {
+  verificarBaseLocal();
+
   console.log('[INFO] Iniciando seed de Base de Datos para LesGo ERP (Esquema: logistica)...');
 
   // Limpiar tablas previas en orden de dependencias
@@ -13,8 +51,6 @@ export async function main() {
   await prisma.ventasPedidoDetalle.deleteMany({});
   await prisma.ventasPedido.deleteMany({});
   await prisma.ventasCliente.deleteMany({});
-  await prisma.log_recepcion_detalle.deleteMany({});
-  await prisma.log_recepcion.deleteMany({});
   await prisma.log_incidencia.deleteMany({});
   await prisma.log_bulto_detalle.deleteMany({});
   await prisma.log_estado_envio.deleteMany({});
@@ -762,45 +798,8 @@ export async function main() {
     await prisma.log_incidencia.create({ data: inc });
   }
 
-  // 17. RECEPCIONES DE ÓRDENES DE COMPRA (log_recepcion y log_recepcion_detalle) (10 registros c/u)
-  console.log('[INFO] Insertando recepciones de órdenes de compra y su detalle...');
-  // OC reales de Compras (compras.compras_oc), con su proveedor y productos. Una OC puede llegar
-  // en varias guías del proveedor; las OC 1, 2 y 7 ya están COMPLETADA y la 3 CON_PROBLEMAS.
-  const R = EMPLEADO_LOGISTICA.id;
-  const recepcionesData = [
-    { id: 1, id_oc: 1, id_proveedor: 1, nro_guia_proveedor: 'GP-1-1', id_empleado_receptor: R, estado: 'CONFORME', observacion: 'Recepción completa de Downtown sin daños' },
-    { id: 2, id_oc: 1, id_proveedor: 1, nro_guia_proveedor: 'GP-1-2', id_empleado_receptor: R, estado: 'CON_OBSERVACIONES', observacion: '1 caja de The City Tower con abolladura leve en esquina' },
-    { id: 3, id_oc: 2, id_proveedor: 2, nro_guia_proveedor: 'GP-2-1', id_empleado_receptor: R, estado: 'CONFORME', observacion: 'Ingreso de Mos Eisley Cantina verificado al 100%' },
-    { id: 4, id_oc: 2, id_proveedor: 2, nro_guia_proveedor: 'GP-2-2', id_empleado_receptor: R, estado: 'PARCIAL', observacion: 'Faltaron 2 unidades de Chewbacca respecto a la OC' },
-    { id: 5, id_oc: 2, id_proveedor: 2, nro_guia_proveedor: 'GP-2-3', id_empleado_receptor: R, estado: 'CONFORME', observacion: 'Entrega del saldo pendiente de Chewbacca' },
-    { id: 6, id_oc: 7, id_proveedor: 3, nro_guia_proveedor: 'GP-7-1', id_empleado_receptor: R, estado: 'CONFORME', observacion: 'Pallet sellado de Main Street Building' },
-    { id: 7, id_oc: 7, id_proveedor: 3, nro_guia_proveedor: 'GP-7-2', id_empleado_receptor: R, estado: 'CON_OBSERVACIONES', observacion: 'Sello de seguridad húmedo en 1 unidad de Garden Restaurant' },
-    { id: 8, id_oc: 3, id_proveedor: 3, nro_guia_proveedor: 'GP-3-1', id_empleado_receptor: R, estado: 'CONFORME', observacion: "Andrea's Modern Mansion ingresado a rack A-12" },
-    { id: 9, id_oc: 3, id_proveedor: 3, nro_guia_proveedor: 'GP-3-2', id_empleado_receptor: R, estado: 'PARCIAL', observacion: 'Llegaron 4 de 6 Downtown Flower and Design Stores' },
-    { id: 10, id_oc: 3, id_proveedor: 3, nro_guia_proveedor: 'GP-3-3', id_empleado_receptor: R, estado: 'CONFORME', observacion: 'Saldo de Downtown Flower and Design Stores validado por código EAN' },
-  ];
-  for (const rec of recepcionesData) {
-    await prisma.log_recepcion.create({ data: rec });
-  }
-
-  const recepcionesDetalleData = [
-    { id: 1, recepcion_id: 1, id_producto: 1, id_bodega: 1, cantidad_esperada: 10, cantidad_recibida: 10, cantidad_danada: 0, motivo_dano: null },
-    { id: 2, recepcion_id: 2, id_producto: 2, id_bodega: 1, cantidad_esperada: 6, cantidad_recibida: 6, cantidad_danada: 1, motivo_dano: 'Caja aplastada en esquina superior' },
-    { id: 3, recepcion_id: 3, id_producto: 18, id_bodega: 1, cantidad_esperada: 4, cantidad_recibida: 4, cantidad_danada: 0, motivo_dano: null },
-    { id: 4, recepcion_id: 4, id_producto: 20, id_bodega: 1, cantidad_esperada: 5, cantidad_recibida: 3, cantidad_danada: 0, motivo_dano: 'Faltante de origen en despacho proveedor' },
-    { id: 5, recepcion_id: 5, id_producto: 20, id_bodega: 1, cantidad_esperada: 2, cantidad_recibida: 2, cantidad_danada: 0, motivo_dano: null },
-    { id: 6, recepcion_id: 6, id_producto: 24, id_bodega: 2, cantidad_esperada: 10, cantidad_recibida: 10, cantidad_danada: 0, motivo_dano: null },
-    { id: 7, recepcion_id: 7, id_producto: 26, id_bodega: 2, cantidad_esperada: 8, cantidad_recibida: 8, cantidad_danada: 1, motivo_dano: 'Empaque exterior con humedad' },
-    { id: 8, recepcion_id: 8, id_producto: 21, id_bodega: 2, cantidad_esperada: 5, cantidad_recibida: 5, cantidad_danada: 0, motivo_dano: null },
-    { id: 9, recepcion_id: 9, id_producto: 23, id_bodega: 2, cantidad_esperada: 6, cantidad_recibida: 4, cantidad_danada: 0, motivo_dano: 'Faltante de origen en despacho proveedor' },
-    { id: 10, recepcion_id: 10, id_producto: 23, id_bodega: 2, cantidad_esperada: 2, cantidad_recibida: 2, cantidad_danada: 0, motivo_dano: null },
-  ];
-  for (const rdet of recepcionesDetalleData) {
-    await prisma.log_recepcion_detalle.create({ data: rdet });
-  }
-
   // ==========================================================================
-  // 18. TABLAS DE PRUEBA DE MÓDULOS VECINOS (Sección 9.2 - test_log_*)
+  // 17. TABLAS DE PRUEBA DE MÓDULOS VECINOS (Sección 9.2 - test_log_*)
   // RRHH y Compras ya no se simulan: se usan rrhh.empleado y compras.compras_oc.
   // ==========================================================================
   console.log('[INFO] Insertando datos de prueba en las tablas test_log_* (Ventas e Inventario)...');
@@ -892,8 +891,6 @@ export async function main() {
     { tabla: 'log_estado_envio', col: 'id' },
     { tabla: 'log_bulto_detalle', col: 'id' },
     { tabla: 'log_incidencia', col: 'id' },
-    { tabla: 'log_recepcion', col: 'id' },
-    { tabla: 'log_recepcion_detalle', col: 'id' },
     { tabla: 'test_log_ventas_cliente', col: 'id_cliente' },
     { tabla: 'test_log_ventas_pedido', col: 'id_pedido' },
     { tabla: 'test_log_ventas_pedido_detalle', col: 'id' },
@@ -906,7 +903,7 @@ export async function main() {
     );
   }
 
-  console.log('[OK] Seed completado exitosamente en esquema "logistica" (17 log_* y 5 test_log_* con >= 10 registros c/u).');
+  console.log('[OK] Seed completado exitosamente en esquema "logistica" (15 log_* y 5 test_log_* con >= 10 registros c/u).');
 }
 
 if (require.main === module) {
