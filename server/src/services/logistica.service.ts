@@ -76,6 +76,8 @@ export interface EmitirGuiaRequest {
   servicio_id: number;
   bultos: BultoInput[];
   usuario_responsable?: string;
+  /** Empleado (rrhh.empleado) que emite la guía; Inventario lo registra en el egreso. */
+  id_empleado?: number;
 }
 
 export interface CotizarRequest {
@@ -516,7 +518,8 @@ export class LogisticaService {
       guiaId,
       ot,
       numSeguimiento,
-      usuarioResponsable
+      usuarioResponsable,
+      input.id_empleado
     );
 
     return {
@@ -532,7 +535,7 @@ export class LogisticaService {
    * Vuelve a pedir a Inventario que confirme el egreso de una guía en 'Pendiente de stock'
    * o 'Error de stock'. Es seguro repetirlo: Inventario es idempotente por id_despacho.
    */
-  async reintentarConfirmacionStock(guiaId: string, usuarioResponsable?: string) {
+  async reintentarConfirmacionStock(guiaId: string, usuarioResponsable?: string, idEmpleado?: number) {
     const guiaActual = await this.repository.getGuiaById(guiaId);
     if (!guiaActual) {
       throw new ValidationError(`La guía ${guiaId} no existe`, 404);
@@ -553,7 +556,8 @@ export class LogisticaService {
       guiaId,
       ot,
       guiaActual.num_seguimiento,
-      usuarioResponsable || 'M. Pizarro'
+      usuarioResponsable || 'M. Pizarro',
+      idEmpleado
     );
 
     return {
@@ -603,19 +607,23 @@ export class LogisticaService {
   /**
    * Llama al egreso de Inventario y deja registrado el resultado en la bitácora de la guía.
    * Si Inventario falla, la guía queda en 'Error de stock' (no se lanza: la guía ya existe).
+   * El egreso se registra a nombre de quien despacha (idEmpleado, de rrhh.empleado). Solo si no
+   * llega se usa el operador de picking de la OT.
    */
   private async confirmarEgreso(
     guiaId: string,
     ot: { id_pedido: number; id_operador: number; detalles?: any[] },
     numSeguimiento: string,
-    usuarioResponsable: string
+    usuarioResponsable: string,
+    idEmpleado?: number
   ): Promise<{ guia: any; inventario: ConfirmacionStock }> {
+    const empleado = Number(idEmpleado);
     try {
       const resultado = await this.inventario.registrarDespacho({
         id_despacho: guiaId,
         num_seguimiento: numSeguimiento,
         id_pedido: ot.id_pedido,
-        id_empleado: ot.id_operador,
+        id_empleado: Number.isInteger(empleado) && empleado > 0 ? empleado : ot.id_operador,
         lineas: this.lineasDespacho(ot),
       });
 

@@ -41,10 +41,10 @@ export const ROLES_CONFIG: Record<RolLogistica, RolConfig> = {
 export const USUARIOS_LOGISTICA: UsuarioLogistica[] = [
   {
     id_usuario: 1,
-    id_empleado: 305,
+    id_empleado: 22, // rrhh.empleado, rol LOG_COORDINADOR
     username: 'mpizarro',
     nombre: 'Maximiliano Pizarro',
-    rut: '17.892.341-5',
+    rut: '19.915.897-K',
     cargo: 'Coordinador General de Logística',
     rol: 'COORDINADOR_LOGISTICA',
     rol_nombre: 'Coordinador General',
@@ -56,14 +56,14 @@ export const USUARIOS_LOGISTICA: UsuarioLogistica[] = [
   },
   {
     id_usuario: 3,
-    id_empleado: 301,
-    username: 'cgomez',
-    nombre: 'Carlos Gómez',
-    rut: '15.432.908-2',
+    id_empleado: 23, // rrhh.empleado, rol LOG_DESPACHO
+    username: 'msazo',
+    nombre: 'Máximo Sazo',
+    rut: '21.147.073-9',
     cargo: 'Encargado de Despacho e-Commerce',
     rol: 'OPERADOR_DESPACHO',
     rol_nombre: 'Encargado de Despacho (Ventas)',
-    avatar_iniciales: 'CG',
+    avatar_iniciales: 'MS',
     avatar_color: 'bg-blue-600',
     permisos: ROLES_CONFIG.OPERADOR_DESPACHO.permisos,
     descripcion: 'Flujo de salida: OTs de picking de Ventas, cubicación, guías y seguimiento.',
@@ -71,14 +71,14 @@ export const USUARIOS_LOGISTICA: UsuarioLogistica[] = [
   },
   {
     id_usuario: 6,
-    id_empleado: 304,
-    username: 'eparedes',
-    nombre: 'Esteban Paredes',
-    rut: '14.981.452-3',
+    id_empleado: 24, // rrhh.empleado, rol LOG_RECEPCION
+    username: 'nrojas',
+    nombre: 'Nicolás Rojas',
+    rut: '15.505.579-0',
     cargo: 'Encargado de Recepción en Muelle',
     rol: 'OPERADOR_RECEPCION',
     rol_nombre: 'Encargado de Recepción (Compras)',
-    avatar_iniciales: 'EP',
+    avatar_iniciales: 'NR',
     avatar_color: 'bg-purple-600',
     permisos: ROLES_CONFIG.OPERADOR_RECEPCION.permisos,
     descripcion: 'Flujo de entrada: descarga de OCs de compras, inspección de bultos y actas de muelle.',

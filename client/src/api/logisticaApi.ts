@@ -59,7 +59,8 @@ export async function prepararDerivacionPostventa(guiaId: string): Promise<{ inc
  */
 function getAuthHeaders(): Record<string, string> {
   try {
-    const raw = localStorage.getItem('lesgo_logistica_usuario_activo');
+    // Misma clave que guarda AuthContext (STORAGE_KEY)
+    const raw = localStorage.getItem('lesgo_logistica_usuario_activo_v2');
     if (raw) {
       const user = JSON.parse(raw);
       return {
@@ -72,7 +73,7 @@ function getAuthHeaders(): Record<string, string> {
     // Si falla la lectura, usar valor por defecto
   }
   return {
-    'x-user-id': '305',
+    'x-user-id': '22',
     'x-user-role': 'COORDINADOR_LOGISTICA',
     'x-user-name': 'Maximiliano Pizarro',
   };

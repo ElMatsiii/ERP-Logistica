@@ -151,6 +151,22 @@ describe('Despacho con Inventario (Fase 3)', () => {
     ]);
   });
 
+  it('el egreso va a nombre del empleado que despacha, no del operador de picking de la OT', async () => {
+    const repo = crearRepositorio(otBase({ id_operador: 302 }));
+    await servicio(repo).emitirGuia({ ...SOLICITUD, id_empleado: 23 });
+    assert.equal(inventario.enviados[0].id_empleado, 23);
+  });
+
+  it('el reintento de stock también usa al empleado que reintenta', async () => {
+    const repo = crearRepositorio(otBase({ id_operador: 302 }));
+    inventario.fallarDespacho = caido();
+    const res = await servicio(repo).emitirGuia({ ...SOLICITUD, id_empleado: 23 });
+    inventario.fallarDespacho = null;
+
+    await servicio(repo).reintentarConfirmacionStock(res.guia.id, 'Tester', 22);
+    assert.equal(inventario.enviados[1].id_empleado, 22);
+  });
+
   it('OT PARCIAL: se puede emitir y envía lo recolectado tal cual, incluso 0 (bug #11)', async () => {
     const repo = crearRepositorio(
       otBase({

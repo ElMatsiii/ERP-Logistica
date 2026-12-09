@@ -61,6 +61,7 @@ export class LogisticaController {
       const payload = {
         ...req.body,
         usuario_responsable: req.body?.usuario_responsable || req.usuario?.nombre,
+        id_empleado: req.usuario?.id_empleado,
       };
       const resultado = await this.service.emitirGuia(payload);
       res.status(201).json(resultado);
@@ -79,7 +80,8 @@ export class LogisticaController {
       const usuarioResp = req.body?.usuario_responsable || req.usuario?.nombre;
       const resultado = await this.service.reintentarConfirmacionStock(
         String(req.params.id),
-        usuarioResp
+        usuarioResp,
+        req.usuario?.id_empleado
       );
       res.json(resultado);
     } catch (error: any) {
