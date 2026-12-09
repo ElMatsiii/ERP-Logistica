@@ -482,6 +482,136 @@ describe('RRHH · Cliente de BD (solo lectura)', () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Lecturas que antes hacía logistica.repository.ts (PR #11)
+// ---------------------------------------------------------------------------
+
+/** SQL original del PR #11 (logistica.repository.ts), copiado tal cual para comparar */
+const PR11_ROL_LOGISTICA = Prisma.sql`EXISTS (
+    SELECT 1 FROM rrhh.empleado_rol er
+    JOIN rrhh.rol r ON r.id_rol = er.id_rol
+    WHERE er.id_empleado = e.id_empleado AND left(upper(r.nombre::text), 4) = 'LOG_'
+  )`;
+const PR11_CARGO = Prisma.sql`(
+    SELECT c.nombre::text
+    FROM rrhh.contrato ct
+    JOIN rrhh.contrato_cargo cc ON cc.id_contrato = ct.id_contrato
+    JOIN rrhh.cargo c ON c.id_cargo = cc.id_cargo
+    WHERE ct.id_empleado = e.id_empleado AND lower(ct.estado::text) = 'activo'
+    ORDER BY ct.fecha_inicio DESC
+    LIMIT 1
+  )`;
+const PR11_GET_EMPLEADOS = Prisma.sql`
+        SELECT id_empleado, nombre, COALESCE(cargo, 'Sin cargo vigente') AS cargo
+        FROM (
+          SELECT e.id_empleado,
+                 trim(e.nombre::text || ' ' || COALESCE(e.apellido::text, '')) AS nombre,
+                 ${PR11_CARGO} AS cargo,
+                 ${PR11_ROL_LOGISTICA} AS rol_logistica
+          FROM rrhh.empleado e
+          WHERE lower(e.estado::text) = 'activo'
+        ) emp
+        ORDER BY (rol_logistica OR COALESCE(cargo, '') ILIKE '%log_stica%') DESC, id_empleado`;
+const PR11_EXISTE_EMPLEADO = (id: number) => Prisma.sql`
+        SELECT EXISTS (
+          SELECT 1 FROM rrhh.empleado e
+          WHERE e.id_empleado = ${id} AND lower(e.estado::text) = 'activo'
+        ) AS existe`;
+const PR11_NOMBRES = (ids: number[]) => Prisma.sql`
+          SELECT e.id_empleado AS id, trim(e.nombre::text || ' ' || COALESCE(e.apellido::text, '')) AS nombre
+          FROM rrhh.empleado e
+          WHERE e.id_empleado IN (${Prisma.join(ids)})`;
+
+describe('RRHH · Lecturas unificadas desde el repositorio (modo bd: mismo SQL que el PR #11)', () => {
+  it('listarEmpleadosSeleccionables usa exactamente la consulta de getEmpleados y devuelve sus filas tal cual', async () => {
+    const filas = [{ id_empleado: 5, nombre: 'Constanza Vergara', cargo: 'Jefe(a) de Logística y Transporte' }];
+    const { ejecutor, consultas } = ejecutorFalso([filas]);
+    const resultado = await new ClienteRrhhBd(ejecutor).listarEmpleadosSeleccionables();
+    assert.equal(sqlDe(consultas[0]), sqlDe(PR11_GET_EMPLEADOS));
+    assert.deepEqual(consultas[0].values, PR11_GET_EMPLEADOS.values);
+    assert.deepEqual(resultado, filas);
+  });
+
+  it('estaActivo usa exactamente la consulta de existeEmpleado', async () => {
+    const { ejecutor, consultas } = ejecutorFalso([[{ existe: true }], [{ existe: false }]]);
+    const cliente = new ClienteRrhhBd(ejecutor);
+    assert.equal(await cliente.estaActivo(5), true);
+    assert.equal(await cliente.estaActivo(6), false);
+    assert.equal(sqlDe(consultas[0]), sqlDe(PR11_EXISTE_EMPLEADO(5)));
+    assert.deepEqual(consultas[0].values, [5]);
+  });
+
+  it('estaActivo con un id no válido devuelve false sin consultar', async () => {
+    const { ejecutor, consultas } = ejecutorFalso();
+    assert.equal(await new ClienteRrhhBd(ejecutor).estaActivo(0), false);
+    assert.equal(consultas.length, 0);
+  });
+
+  it('nombresEmpleados usa exactamente la consulta de getNombresMaestros, sin ids repetidos', async () => {
+    const { ejecutor, consultas } = ejecutorFalso([[{ id: 5, nombre: 'Constanza Vergara' }]]);
+    const nombres = await new ClienteRrhhBd(ejecutor).nombresEmpleados([5, 5, 7]);
+    assert.equal(sqlDe(consultas[0]), sqlDe(PR11_NOMBRES([5, 7])));
+    assert.deepEqual(consultas[0].values, [5, 7]);
+    assert.deepEqual([...nombres], [[5, 'Constanza Vergara']]);
+  });
+
+  it('nombresEmpleados sin ids no consulta', async () => {
+    const { ejecutor, consultas } = ejecutorFalso();
+    assert.equal((await new ClienteRrhhBd(ejecutor).nombresEmpleados([])).size, 0);
+    assert.equal(consultas.length, 0);
+  });
+
+  it('un error de conexión llega como RrhhError SIN_CONEXION con el error original en cause', async () => {
+    const original = { name: 'PrismaClientInitializationError', message: 'sin red' };
+    const { ejecutor } = ejecutorFalso([original]);
+    await assert.rejects(new ClienteRrhhBd(ejecutor).listarEmpleadosSeleccionables(), (err: unknown) => {
+      assert.ok(err instanceof RrhhError);
+      assert.equal(err.tipo, 'SIN_CONEXION');
+      assert.equal(err.cause, original);
+      return true;
+    });
+  });
+});
+
+describe('RRHH · Lecturas unificadas (modo simulado, misma regla que la consulta)', () => {
+  const cliente = new ClienteRrhhSimulado({ hoy: HOY });
+
+  it('listarEmpleadosSeleccionables: solo activos, primero los de Logística (rol LOG_* o cargo) y luego por id', async () => {
+    const lista = await cliente.listarEmpleadosSeleccionables();
+    const ids = lista.map((e) => e.id_empleado);
+    assert.ok(!ids.includes(E.INACTIVO));
+    const deLogistica = [E.DESPACHO, E.DESPACHO_AUSENTE, E.VARIOS_ROLES, E.RECEPCION, E.COORDINADOR, E.BLOQUEADO, E.SIN_USUARIO].sort((a, b) => a - b);
+    const resto = [E.ADMINISTRADOR_ERP, E.SIN_ROL_LOGISTICA].sort((a, b) => a - b);
+    assert.deepEqual(ids, [...deLogistica, ...resto]);
+  });
+
+  it('listarEmpleadosSeleccionables: nombre completo y cargo, o "Sin cargo vigente"', async () => {
+    const c = new ClienteRrhhSimulado({
+      empleados: [
+        { id_empleado: 1, rut: '1-9', nombre: 'Ana', apellido: 'Paz', email: null, estado: 'activo', cargo: null, roles: [] },
+        { id_empleado: 2, rut: '2-7', nombre: 'Luis', apellido: 'Mora', email: null, estado: 'activo', cargo: 'Analista de Logística', roles: [] },
+      ],
+      ausencias: [],
+    });
+    assert.deepEqual(await c.listarEmpleadosSeleccionables(), [
+      { id_empleado: 2, nombre: 'Luis Mora', cargo: 'Analista de Logística' },
+      { id_empleado: 1, nombre: 'Ana Paz', cargo: 'Sin cargo vigente' },
+    ]);
+  });
+
+  it('estaActivo: activo sí; inactivo o inexistente no (aunque tenga cuenta bloqueada sigue activo como empleado)', async () => {
+    assert.equal(await cliente.estaActivo(E.RECEPCION), true);
+    assert.equal(await cliente.estaActivo(E.BLOQUEADO), true);
+    assert.equal(await cliente.estaActivo(E.INACTIVO), false);
+    assert.equal(await cliente.estaActivo(999999), false);
+  });
+
+  it('nombresEmpleados: incluye inactivos y omite ids inexistentes', async () => {
+    const nombres = await cliente.nombresEmpleados([E.RECEPCION, E.INACTIVO, 999999]);
+    assert.deepEqual([...nombres].sort((a, b) => a[0] - b[0]), [[E.RECEPCION, 'Esteban Paredes'], [E.INACTIVO, 'Patricio Vera']].sort((a, b) => (a[0] as number) - (b[0] as number)));
+  });
+});
+
 describe('RRHH · Selección de cliente (RRHH_MODO)', () => {
   it('RRHH_MODO=bd usa el cliente de BD con el ejecutor indicado', async () => {
     const { ejecutor, consultas } = ejecutorFalso([[]]);

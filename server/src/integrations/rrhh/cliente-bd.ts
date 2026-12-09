@@ -5,6 +5,7 @@ import type {
   ClienteRrhh,
   CuentaRrhh,
   EmpleadoRrhh,
+  EmpleadoSeleccionable,
   EstadoConexionRrhh,
   EstadoEmpleadoRrhh,
   EstadoUsuarioRrhh,
@@ -41,6 +42,13 @@ const SQL_CARGO = Prisma.sql`(
     WHERE ct.id_empleado = e.id_empleado AND lower(ct.estado::text) = 'activo'
     ORDER BY ct.fecha_inicio DESC
     LIMIT 1
+  )`;
+
+/** true si el empleado tiene un rol LOG_* en RRHH (misma regla que db/ddl/004 y el PR #11) */
+const SQL_TIENE_ROL_LOGISTICA = Prisma.sql`EXISTS (
+    SELECT 1 FROM rrhh.empleado_rol er
+    JOIN rrhh.rol r ON r.id_rol = er.id_rol
+    WHERE er.id_empleado = e.id_empleado AND left(upper(r.nombre::text), 4) = 'LOG_'
   )`;
 
 interface FilaCuenta {
@@ -146,6 +154,56 @@ export class ClienteRrhhBd implements ClienteRrhh {
       'estaAusente'
     );
     return filas[0]?.ausente === true;
+  }
+
+  /*
+   * Las tres consultas siguientes son las que tenía logistica.repository.ts en el PR #11
+   * (getEmpleados, existeEmpleado y getNombresMaestros), sin cambios: mismo SQL y mismos resultados.
+   */
+
+  async listarEmpleadosSeleccionables(): Promise<EmpleadoSeleccionable[]> {
+    return this.consultar<EmpleadoSeleccionable[]>(
+      Prisma.sql`
+        SELECT id_empleado, nombre, COALESCE(cargo, 'Sin cargo vigente') AS cargo
+        FROM (
+          SELECT e.id_empleado,
+                 trim(e.nombre::text || ' ' || COALESCE(e.apellido::text, '')) AS nombre,
+                 ${SQL_CARGO} AS cargo,
+                 ${SQL_TIENE_ROL_LOGISTICA} AS rol_logistica
+          FROM rrhh.empleado e
+          WHERE lower(e.estado::text) = 'activo'
+        ) emp
+        ORDER BY (rol_logistica OR COALESCE(cargo, '') ILIKE '%log_stica%') DESC, id_empleado`,
+      'listarEmpleadosSeleccionables'
+    );
+  }
+
+  async estaActivo(idEmpleado: number): Promise<boolean> {
+    if (!esIdValido(idEmpleado)) return false;
+    const filas = await this.consultar<Array<{ existe: boolean }>>(
+      Prisma.sql`
+        SELECT EXISTS (
+          SELECT 1 FROM rrhh.empleado e
+          WHERE e.id_empleado = ${idEmpleado} AND lower(e.estado::text) = 'activo'
+        ) AS existe`,
+      'estaActivo'
+    );
+    return filas[0]?.existe === true;
+  }
+
+  async nombresEmpleados(ids: readonly number[]): Promise<Map<number, string>> {
+    const nombres = new Map<number, string>();
+    const unicos = [...new Set(ids)];
+    if (unicos.length === 0) return nombres;
+    const filas = await this.consultar<Array<{ id: number; nombre: string }>>(
+      Prisma.sql`
+          SELECT e.id_empleado AS id, trim(e.nombre::text || ' ' || COALESCE(e.apellido::text, '')) AS nombre
+          FROM rrhh.empleado e
+          WHERE e.id_empleado IN (${Prisma.join(unicos)})`,
+      'nombresEmpleados'
+    );
+    filas.forEach((f) => nombres.set(f.id, f.nombre));
+    return nombres;
   }
 
   private async buscarCuenta(condicion: Prisma.Sql, operacion: string): Promise<CuentaRrhh | null> {

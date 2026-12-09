@@ -42,6 +42,15 @@ export interface EmpleadoRrhh {
   cargo: string | null;
 }
 
+/** Empleado activo para elegir en un selector (p. ej. receptor en muelle). */
+export interface EmpleadoSeleccionable {
+  id_empleado: number;
+  /** nombre + ' ' + apellido */
+  nombre: string;
+  /** Cargo vigente, o 'Sin cargo vigente' */
+  cargo: string;
+}
+
 export interface FiltroEmpleadosRrhh {
   /** Nombre de rol en RRHH (p. ej. 'LOG_DESPACHO'); sin distinguir mayúsculas */
   rol?: string;
@@ -63,4 +72,13 @@ export interface ClienteRrhh {
   listarEmpleados(filtro?: FiltroEmpleadosRrhh): Promise<EmpleadoRrhh[]>;
   /** true si el empleado tiene una ausencia aprobada o en curso que cubre `fecha` */
   estaAusente(idEmpleado: number, fecha: Date): Promise<boolean>;
+  /**
+   * Empleados activos para un selector: primero los de Logística (rol LOG_* o cargo de Logística),
+   * después el resto, por id. Es la consulta que usaba getEmpleados del repositorio (PR #11).
+   */
+  listarEmpleadosSeleccionables(): Promise<EmpleadoSeleccionable[]>;
+  /** true si el empleado existe y está activo (antes existeEmpleado del repositorio). */
+  estaActivo(idEmpleado: number): Promise<boolean>;
+  /** Nombre (nombre + apellido) de cada id que exista, activo o no. Ids sin empleado no aparecen. */
+  nombresEmpleados(ids: readonly number[]): Promise<Map<number, string>>;
 }

@@ -3,6 +3,7 @@ import type {
   ClienteRrhh,
   CuentaRrhh,
   EmpleadoRrhh,
+  EmpleadoSeleccionable,
   EstadoConexionRrhh,
   EstadoEmpleadoRrhh,
   EstadoUsuarioRrhh,
@@ -192,6 +193,25 @@ export class ClienteRrhhSimulado implements ClienteRrhh {
       .map(aEmpleado);
   }
 
+  /** Misma regla que la consulta de BD: rol LOG_* o cargo que contenga "log?stica", y luego por id. */
+  async listarEmpleadosSeleccionables(): Promise<EmpleadoSeleccionable[]> {
+    const deLogistica = (e: EmpleadoSimulado) =>
+      e.roles.some((r) => r.trim().toUpperCase().startsWith('LOG_')) || /log.stica/i.test(e.cargo ?? '');
+    return this.empleados
+      .filter((e) => e.estado === 'activo')
+      .sort((a, b) => Number(deLogistica(b)) - Number(deLogistica(a)) || a.id_empleado - b.id_empleado)
+      .map((e) => ({ id_empleado: e.id_empleado, nombre: nombreCompleto(e), cargo: e.cargo ?? 'Sin cargo vigente' }));
+  }
+
+  async estaActivo(idEmpleado: number): Promise<boolean> {
+    return this.empleados.some((e) => e.id_empleado === idEmpleado && e.estado === 'activo');
+  }
+
+  async nombresEmpleados(ids: readonly number[]): Promise<Map<number, string>> {
+    const buscados = new Set(ids);
+    return new Map(this.empleados.filter((e) => buscados.has(e.id_empleado)).map((e) => [e.id_empleado, nombreCompleto(e)]));
+  }
+
   async estaAusente(idEmpleado: number, fecha: Date): Promise<boolean> {
     const dia = fechaCalendario(fecha);
     return this.ausencias.some(
@@ -203,6 +223,8 @@ export class ClienteRrhhSimulado implements ClienteRrhh {
     );
   }
 }
+
+const nombreCompleto = (e: EmpleadoSimulado) => `${e.nombre} ${e.apellido ?? ''}`.trim();
 
 /** Solo empleados con usuario y email tienen cuenta (el login de RRHH es por email). */
 function aCuenta(e: EmpleadoSimulado): CuentaRrhh | null {

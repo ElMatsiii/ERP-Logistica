@@ -1,4 +1,5 @@
 import { prisma } from '../lib/prisma.js';
+import { obtenerClienteRrhh, RrhhError, type ClienteRrhh, type EmpleadoSeleccionable } from '../integrations/rrhh/index.js';
 import { EstadoOT, Prisma } from '@prisma/client';
 import {
   mockOts,
@@ -105,6 +106,7 @@ export interface OrdenCompraCompras {
 /*
  * Maestros de otros módulos: rrhh.empleado (RRHH) y compras.compras_oc (Compras).
  * Logística solo los lee: siempre SELECT con Prisma.sql y valores como parámetros.
+ * rrhh.* se lee únicamente a través del adaptador integrations/rrhh (ver this.rrhh).
  * Nunca se escribe en esos esquemas (el estado de la OC lo mantiene Compras).
  */
 
@@ -136,25 +138,25 @@ const SQL_OC_COMPRAS = Prisma.sql`
     ) l
   ) det ON true`;
 
-/** true si el empleado tiene un rol LOG_* en RRHH */
-const SQL_TIENE_ROL_LOGISTICA = Prisma.sql`EXISTS (
-    SELECT 1 FROM rrhh.empleado_rol er
-    JOIN rrhh.rol r ON r.id_rol = er.id_rol
-    WHERE er.id_empleado = e.id_empleado AND left(upper(r.nombre::text), 4) = 'LOG_'
-  )`;
-
-/** Cargo del contrato activo más reciente (contrato -> contrato_cargo -> cargo) */
-const SQL_CARGO_RRHH = Prisma.sql`(
-    SELECT c.nombre::text
-    FROM rrhh.contrato ct
-    JOIN rrhh.contrato_cargo cc ON cc.id_contrato = ct.id_contrato
-    JOIN rrhh.cargo c ON c.id_cargo = cc.id_cargo
-    WHERE ct.id_empleado = e.id_empleado AND lower(ct.estado::text) = 'activo'
-    ORDER BY ct.fecha_inicio DESC
-    LIMIT 1
-  )`;
+/**
+ * Error de conexión con la BD, también cuando llega envuelto por el adaptador de RRHH
+ * (RrhhError conserva el error original de Prisma en `cause`).
+ */
+function esErrorDeConexionRrhh(err: unknown): boolean {
+  return esErrorDeConexion(err instanceof RrhhError ? err.cause : err);
+}
 
 export class LogisticaRepository {
+  /**
+   * Lecturas de rrhh.empleado: siempre a través del adaptador (integrations/rrhh), que respeta RRHH_MODO.
+   * Se resuelve en el primer uso para que ya esté cargado el .env.
+   */
+  constructor(private readonly clienteRrhh?: ClienteRrhh) {}
+
+  private get rrhh(): ClienteRrhh {
+    return this.clienteRrhh ?? obtenerClienteRrhh();
+  }
+
   private fallbackOts = [...mockOts];
   private fallbackGuias = [...mockGuias];
   private fallbackIncidencias: Array<{ id: number; guia_id: string; tipo: string; fecha_registro: Date; descripcion: string; evento_tracking_id: number; id_caso_postventa: number | null; resuelta: boolean }> = [];
@@ -831,21 +833,11 @@ export class LogisticaRepository {
    * Empleados activos de RRHH (rrhh.empleado) para elegir al receptor en muelle.
    * Primero los de Logística (rol LOG_* o cargo de Logística), después el resto.
    */
-  async getEmpleados(): Promise<Array<{ id_empleado: number; nombre: string; cargo: string }>> {
+  async getEmpleados(): Promise<EmpleadoSeleccionable[]> {
     try {
-      return await prisma.$queryRaw<Array<{ id_empleado: number; nombre: string; cargo: string }>>(Prisma.sql`
-        SELECT id_empleado, nombre, COALESCE(cargo, 'Sin cargo vigente') AS cargo
-        FROM (
-          SELECT e.id_empleado,
-                 trim(e.nombre::text || ' ' || COALESCE(e.apellido::text, '')) AS nombre,
-                 ${SQL_CARGO_RRHH} AS cargo,
-                 ${SQL_TIENE_ROL_LOGISTICA} AS rol_logistica
-          FROM rrhh.empleado e
-          WHERE lower(e.estado::text) = 'activo'
-        ) emp
-        ORDER BY (rol_logistica OR COALESCE(cargo, '') ILIKE '%log_stica%') DESC, id_empleado`);
+      return await this.rrhh.listarEmpleadosSeleccionables();
     } catch (err) {
-      if (!esErrorDeConexion(err)) throw err;
+      if (!esErrorDeConexionRrhh(err)) throw err;
       return EMPLEADOS_FALLBACK;
     }
   }
@@ -853,14 +845,9 @@ export class LogisticaRepository {
   /** true si el empleado existe en rrhh.empleado y está activo */
   async existeEmpleado(idEmpleado: number): Promise<boolean> {
     try {
-      const filas = await prisma.$queryRaw<Array<{ existe: boolean }>>(Prisma.sql`
-        SELECT EXISTS (
-          SELECT 1 FROM rrhh.empleado e
-          WHERE e.id_empleado = ${idEmpleado} AND lower(e.estado::text) = 'activo'
-        ) AS existe`);
-      return filas[0]?.existe === true;
+      return await this.rrhh.estaActivo(idEmpleado);
     } catch (err) {
-      if (!esErrorDeConexion(err)) throw err;
+      if (!esErrorDeConexionRrhh(err)) throw err;
       return EMPLEADOS_FALLBACK.some((e) => e.id_empleado === idEmpleado);
     }
   }
@@ -989,11 +976,7 @@ export class LogisticaRepository {
     const unicosProv = [...new Set(idsProveedor)];
     try {
       if (unicosEmp.length > 0) {
-        const filas = await prisma.$queryRaw<Array<{ id: number; nombre: string }>>(Prisma.sql`
-          SELECT e.id_empleado AS id, trim(e.nombre::text || ' ' || COALESCE(e.apellido::text, '')) AS nombre
-          FROM rrhh.empleado e
-          WHERE e.id_empleado IN (${Prisma.join(unicosEmp)})`);
-        filas.forEach((f) => empleados.set(f.id, f.nombre));
+        (await this.rrhh.nombresEmpleados(unicosEmp)).forEach((nombre, id) => empleados.set(id, nombre));
       }
       if (unicosProv.length > 0) {
         const filas = await prisma.$queryRaw<Array<{ id: number; nombre: string }>>(Prisma.sql`
