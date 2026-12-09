@@ -5,6 +5,7 @@ import {
   RecepcionData,
   ResponsableEvento,
   ESTADOS_OC_RECEPCIONABLES,
+  esErrorDeConexion,
 } from '../repositories/logistica.repository.js';
 import {
   cubicarBultos,
@@ -825,8 +826,19 @@ export class LogisticaService {
       throw new ValidationError('El N° de guía del proveedor no puede superar 50 caracteres.', 400);
     }
 
-    // Verificar que la OC exista; el proveedor se toma de la OC
-    const oc = await this.repository.getCompraById(input.id_oc);
+    // Verificar que la OC exista; el proveedor se toma de la OC. Sin respaldo en memoria:
+    // una OC de ejemplo no puede validar una recepción que llega hasta Inventario.
+    let oc;
+    try {
+      oc = await this.repository.getCompraById(input.id_oc, { respaldoEnMemoria: false });
+    } catch (err) {
+      if (!esErrorDeConexion(err)) throw err;
+      throw new ValidationError(
+        `No se pudo leer la orden de compra #${input.id_oc}: la base de datos no responde. ` +
+          'No se registró nada; intente más tarde.',
+        503
+      );
+    }
     if (!oc) {
       throw new ValidationError(`La orden de compra #${input.id_oc} no existe.`, 404);
     }
@@ -915,11 +927,20 @@ export class LogisticaService {
           409
         );
       }
-      if (!ingreso.registrado) throw err;
+      // Base caída: problema de disponibilidad (503), el cliente puede reintentar.
+      // Otro error al guardar: error interno (500).
+      const sinBase = esErrorDeConexion(err);
+      if (!ingreso.registrado) {
+        if (!sinBase) throw err;
+        throw new ValidationError(
+          'No se pudo guardar el acta: la base de datos no responde. Vuelva a confirmar la misma recepción más tarde.',
+          503
+        );
+      }
       throw new ValidationError(
         `Inventario registró el ingreso (movimiento #${ingreso.id_movimiento_ingreso}), pero no se pudo guardar el acta: ${err?.message || err}. ` +
           'Vuelva a confirmar la misma recepción: Inventario no duplica el ingreso.',
-        500
+        sinBase ? 503 : 500
       );
     }
 
