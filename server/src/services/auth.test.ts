@@ -15,35 +15,40 @@ describe('ELT-35 · Gestión de Usuarios y Roles (RBAC Logística y Transporte)'
       assert.ok(rolesNombres.includes('OPERADOR_RECEPCION'));
     });
 
-    it('COORDINADOR_LOGISTICA tiene acceso total (3 pestañas y permisos completos)', () => {
+    it('COORDINADOR_LOGISTICA tiene acceso total (4 pestañas y permisos completos, incluida analitica)', () => {
       const coord = ROLES_CONFIG.COORDINADOR_LOGISTICA;
-      assert.equal(coord.pestañas_permitidas.length, 3);
+      assert.equal(coord.pestañas_permitidas.length, 4);
       assert.ok(coord.pestañas_permitidas.includes('emision'));
       assert.ok(coord.pestañas_permitidas.includes('tracking'));
       assert.ok(coord.pestañas_permitidas.includes('recepcion'));
+      assert.ok(coord.pestañas_permitidas.includes('analitica'));
       assert.ok(coord.permisos.includes('EMITIR_GUIA'));
       assert.ok(coord.permisos.includes('RECEPCION_MUELLE'));
       assert.ok(coord.permisos.includes('ACTUALIZAR_TRACKING'));
       assert.ok(coord.permisos.includes('ANULAR_GUIA'));
+      assert.ok(coord.permisos.includes('VER_ANALITICA'));
     });
 
-    it('OPERADOR_DESPACHO gestiona ventas e-Commerce: emision y tracking (sin muelle)', () => {
+    it('OPERADOR_DESPACHO gestiona ventas e-Commerce: emision y tracking (sin muelle ni analitica)', () => {
       const despacho = ROLES_CONFIG.OPERADOR_DESPACHO;
       assert.equal(despacho.pestañas_permitidas.length, 2);
       assert.ok(despacho.pestañas_permitidas.includes('emision'));
       assert.ok(despacho.pestañas_permitidas.includes('tracking'));
       assert.ok(!despacho.pestañas_permitidas.includes('recepcion'));
+      assert.ok(!despacho.pestañas_permitidas.includes('analitica'));
       assert.ok(despacho.permisos.includes('EMITIR_GUIA'));
       assert.ok(despacho.permisos.includes('ACTUALIZAR_TRACKING'));
       assert.ok(!despacho.permisos.includes('RECEPCION_MUELLE'));
+      assert.ok(!despacho.permisos.includes('VER_ANALITICA'));
     });
 
-    it('OPERADOR_RECEPCION gestiona compras de proveedores: solo recepcion en muelle', () => {
+    it('OPERADOR_RECEPCION gestiona compras de proveedores: solo recepcion en muelle (sin analitica)', () => {
       const recepcion = ROLES_CONFIG.OPERADOR_RECEPCION;
       assert.deepEqual(recepcion.pestañas_permitidas, ['recepcion']);
       assert.ok(recepcion.permisos.includes('RECEPCION_MUELLE'));
       assert.ok(!recepcion.permisos.includes('EMITIR_GUIA'));
       assert.ok(!recepcion.permisos.includes('ACTUALIZAR_TRACKING'));
+      assert.ok(!recepcion.permisos.includes('VER_ANALITICA'));
     });
   });
 

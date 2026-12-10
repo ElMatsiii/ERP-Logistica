@@ -77,5 +77,8 @@ export function createLogisticaRouter(opciones: OpcionesLogisticaRouter): Router
     ctrl.sincronizarPedidosVentas
   );
 
+  // 10. Analítica y KPIs operativos / gerenciales (solo Coordinador General)
+  router.get('/kpis', requerirPermiso('VER_ANALITICA'), ctrl.getKpis);
+
   return router;
 }

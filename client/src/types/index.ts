@@ -284,5 +284,133 @@ export interface RecepcionRegistro {
   detalles: DetalleRecepcion[];
 }
 
+export interface FiltrosKpis {
+  desde?: string;
+  hasta?: string;
+  transportista_id?: number;
+  incluir_historicas?: boolean;
+}
+
+export interface SerieMensualKpi {
+  periodo: string;
+  guias: number;
+  entregadas: number;
+  evaluables_otd: number;
+  a_tiempo: number;
+  otd_pct: number | null;
+  con_falla: number;
+  costo_total: number;
+  costo_promedio: number;
+}
+
+export interface DesgloseTransportistaKpi {
+  transportista_id: number;
+  nombre: string;
+  guias: number;
+  entregadas: number;
+  evaluables_otd: number;
+  a_tiempo: number;
+  otd_pct: number | null;
+  con_falla: number;
+  tasa_falla_pct: number;
+  costo_total: number;
+  costo_promedio: number;
+  dias_transito_prom: number | null;
+  pct_cobrado_volumen: number;
+}
+
+export interface DesgloseComunaKpi {
+  comuna: string;
+  region: string;
+  guias: number;
+  entregadas: number;
+  a_tiempo: number;
+  otd_pct: number | null;
+  con_falla: number;
+  costo_total: number;
+  costo_promedio: number;
+}
+
+export interface DistribucionEstadoKpi {
+  estado: string;
+  cantidad: number;
+  porcentaje: number;
+}
+
+export interface MotivoDanoKpi {
+  motivo: string;
+  unidades: number;
+  ocurrencias: number;
+}
+
+export interface ResumenKpisLogistica {
+  resumen: {
+    total_guias: number;
+    guias_entregadas: number;
+    guias_en_curso: number;
+    guias_con_falla: number;
+    guias_error_stock: number;
+    evaluables_otd: number;
+    entregas_a_tiempo: number;
+    otd_pct: number | null;
+    entregas_primer_intento: number;
+    fadr_pct: number | null;
+    tasa_falla_pct: number;
+    lead_time_transito_horas_prom: number | null;
+    lead_time_transito_dias_prom: number | null;
+    lead_time_preparacion_horas_prom: number | null;
+    costo_total_fletes: number;
+    costo_promedio_flete: number;
+    costo_por_kg_cobrado: number;
+    peso_real_total_kg: number;
+    peso_volumetrico_total_kg: number;
+    peso_cobrado_total_kg: number;
+    pct_cobrado_por_volumen: number;
+    incidencias_total: number;
+    incidencias_derivadas_postventa: number;
+    incidencias_resueltas: number;
+  };
+  picking: {
+    total_ots: number;
+    ots_cerradas: number;
+    ots_parciales: number;
+    ots_pendientes: number;
+    ots_en_proceso: number;
+    unidades_solicitadas: number;
+    unidades_recolectadas: number;
+    fill_rate_pct: number | null;
+  };
+  recepcion: {
+    total_recepciones: number;
+    recepciones_conformes: number;
+    recepciones_con_observacion: number;
+    tasa_conformidad_pct: number | null;
+    unidades_esperadas: number;
+    unidades_recibidas: number;
+    unidades_danadas: number;
+    unidades_aptas: number;
+    tasa_dano_pct: number | null;
+    motivos_dano: MotivoDanoKpi[];
+  };
+  series: {
+    por_mes: SerieMensualKpi[];
+    por_transportista: DesgloseTransportistaKpi[];
+    por_comuna: DesgloseComunaKpi[];
+    por_estado: DistribucionEstadoKpi[];
+  };
+  meta: {
+    generado_en: string;
+    fuente: 'postgresql' | 'fallback';
+    filtros_aplicados: {
+      desde: string | null;
+      hasta: string | null;
+      transportista_id: number | null;
+      incluir_historicas: boolean;
+    };
+    guias_historicas_incluidas: number;
+    vistas_powerbi: string[];
+  };
+}
+
 export * from './auth';
 

@@ -11,20 +11,22 @@ import {
   LogOut,
   ArrowLeftCircle,
   BadgeCheck,
+  BarChart3,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { colorAvatar, urlPortalRrhh } from '../config';
-import { RolLogistica } from '../types';
+import { RolLogistica, PestanaLogistica } from '../types';
 
 interface NavTabsProps {
-  activeTab: 'emision' | 'tracking' | 'recepcion';
-  setActiveTab: (tab: 'emision' | 'tracking' | 'recepcion') => void;
+  activeTab: PestanaLogistica;
+  setActiveTab: (tab: PestanaLogistica) => void;
 }
 
-const NOMBRE_PESTANA: Record<'emision' | 'tracking' | 'recepcion', string> = {
+const NOMBRE_PESTANA: Record<PestanaLogistica, string> = {
   emision: 'Emisión',
   tracking: 'Tracking',
   recepcion: 'Muelle',
+  analitica: 'Analítica',
 };
 
 const getRoleBadgeStyle = (rol: RolLogistica) => {
@@ -321,13 +323,14 @@ export const NavTabs: React.FC<NavTabsProps> = ({ activeTab, setActiveTab }) => 
   const emisionPermitida = canAccessTab('emision');
   const trackingPermitido = canAccessTab('tracking');
   const recepcionPermitida = canAccessTab('recepcion');
+  const analiticaPermitida = canAccessTab('analitica');
 
   return (
     <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-200">
 
         {/* Pestañas funcionales con RBAC: solo se renderizan las permitidas */}
-        <nav className="flex space-x-2">
+        <nav className="flex flex-wrap gap-2">
           {/* Pestaña: Emisión de Guía */}
           {emisionPermitida && (
             <button
@@ -370,6 +373,21 @@ export const NavTabs: React.FC<NavTabsProps> = ({ activeTab, setActiveTab }) => 
             >
               <Inbox className="w-4 h-4" />
               <span>Recepción en Muelle</span>
+            </button>
+          )}
+
+          {/* Pestaña: Analítica y KPIs (solo Coordinador General) */}
+          {analiticaPermitida && (
+            <button
+              onClick={() => setActiveTab('analitica')}
+              className={`flex items-center space-x-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
+                activeTab === 'analitica'
+                  ? 'bg-[#e52521] text-white shadow-md'
+                  : 'bg-white text-slate-600 border border-slate-200 hover:text-[#e52521] hover:border-red-200'
+              }`}
+            >
+              <BarChart3 className="w-4 h-4" />
+              <span>Analítica y KPIs</span>
             </button>
           )}
         </nav>

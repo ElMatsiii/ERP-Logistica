@@ -1,0 +1,45 @@
+{
+  "name": "LesGoTheme",
+  "dataColors": [
+    "#E52521",
+    "#0F172A",
+    "#10B981",
+    "#F59E0B",
+    "#2563EB",
+    "#64748B",
+    "#7C3AED",
+    "#0891B2"
+  ],
+  "background": "#FFFFFF",
+  "foreground": "#0F172A",
+  "tableAccent": "#E52521",
+  "good": "#10B981",
+  "neutral": "#F59E0B",
+  "bad": "#E52521",
+  "maximum": "#10B981",
+  "center": "#F59E0B",
+  "minimum": "#E52521",
+  "null": "#CBD5E1",
+  "textClasses": {
+    "callout": {
+      "fontFace": "Segoe UI Semibold",
+      "fontSize": 24,
+      "color": "#0F172A"
+    },
+    "title": {
+      "fontFace": "Segoe UI Semibold",
+      "fontSize": 11,
+      "color": "#0F172A"
+    },
+    "header": {
+      "fontFace": "Segoe UI Semibold",
+      "fontSize": 10,
+      "color": "#0F172A"
+    },
+    "label": {
+      "fontFace": "Segoe UI",
+      "fontSize": 9,
+      "color": "#475569"
+    }
+  }
+}

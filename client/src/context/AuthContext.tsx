@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { UsuarioLogistica, PermisoLogistica, ConfigAuthPublica, UsuarioSimulado } from '../types';
+import { UsuarioLogistica, PermisoLogistica, PestanaLogistica, ConfigAuthPublica, UsuarioSimulado } from '../types';
 import {
   borrarSesion,
   guardarSesion,
@@ -65,7 +65,7 @@ interface AuthContextType {
   switchUser: (idEmpleado: number) => void;
   logout: () => void;
   hasPermission: (permiso: PermisoLogistica) => boolean;
-  canAccessTab: (tab: 'emision' | 'tracking' | 'recepcion') => boolean;
+  canAccessTab: (tab: PestanaLogistica) => boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);

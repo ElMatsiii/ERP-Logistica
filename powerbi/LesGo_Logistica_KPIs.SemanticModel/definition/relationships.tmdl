@@ -1,0 +1,16 @@
+relationship 057cd745-0671-4686-a482-48346a313a14
+	fromColumn: v_kpi_despachos.fecha_emision_dia
+	toColumn: Dim_Calendario.Date
+
+relationship 610bfe2a-4e0a-4a56-a90a-427069e19e32
+	fromColumn: v_kpi_picking.fecha_creacion_dia
+	toColumn: Dim_Calendario.Date
+
+relationship 27d3e7a1-e1c1-4552-ae09-baf4b5db2112
+	fromColumn: v_kpi_recepciones.fecha_recepcion_dia
+	toColumn: Dim_Calendario.Date
+
+relationship da7cdbf0-3cff-462a-a114-ee6a6160767a
+	fromColumn: v_kpi_recepciones_detalle.recepcion_id
+	toColumn: v_kpi_recepciones.recepcion_id
+

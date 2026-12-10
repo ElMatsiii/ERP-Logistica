@@ -170,10 +170,10 @@ Para desarrollar sin el portal: `AUTH_MODO=simulado` y `RRHH_MODO=simulado`. La 
 
 | Rol en `rrhh.rol` | Rol en Logística | Pestañas | Operador de OT | Receptor en muelle |
 |---|---|---|---|---|
-| `LOG_COORDINADOR` | Coordinador | Emisión, tracking y recepción | Sí | Sí |
+| `LOG_COORDINADOR` | Coordinador | Emisión, tracking, recepción y analítica | Sí | Sí |
 | `LOG_DESPACHO` | Operador de despacho | Emisión y tracking | Sí | No |
 | `LOG_RECEPCION` | Operador de recepción | Recepción | No | Sí |
-| `Administrador` (global del ERP) | Coordinador | Emisión, tracking y recepción | No | No |
+| `Administrador` (global del ERP) | Coordinador | Emisión, tracking, recepción y analítica | No | No |
 
 - Con varios roles gana el de mayor privilegio: coordinador > despacho > recepción. Sin ninguno, `403 "No tienes acceso al módulo de Logística"`.
 - Los roles se releen en RRHH en cada petición: un bloqueo o un cambio de rol aplica de inmediato, aunque el token siga vigente.
@@ -275,4 +275,14 @@ Todas las rutas de `/api/logistica` exigen un usuario identificado: un token de 
 | `GET` | `/api/logistica/ventas/cobertura` | Público (Ventas). Cobertura vigente y servicios por comuna (`?comuna=...`, solo lectura) |
 | `POST` | `/api/logistica/ventas/cotizar-envio` | Público (Ventas). Cotización de opciones de envío y tarifas para checkout (solo lectura) |
 | `GET` | `/api/logistica/ventas/tracking/:criterio` | Público (Ventas). Seguimiento de envío por `id_pedido`, guía, OT o `num_seguimiento` (solo lectura) |
+| `GET` | `/api/logistica/kpis` | KPIs operativos y gerenciales del módulo (`?desde=&hasta=&transportista_id=&incluir_historicas=`, solo `COORDINADOR_LOGISTICA`) |
 | `GET` | `/api/health` | Público. Estado del servicio, conexión a BD y estado de RRHH (`rrhh: { modo, ok }`, con un tope de 3 s) |
+
+---
+
+### 7. Analítica, KPIs y Power BI (Sprint 4)
+
+- **Vistas SQL para Power BI:** `db/ddl/006_vistas_kpis_powerbi.sql` crea de forma idempotente 5 vistas de solo lectura dentro del esquema `logistica` (`v_kpi_despachos`, `v_kpi_picking`, `v_kpi_recepciones`, `v_kpi_recepciones_detalle` y `v_kpi_resumen_mensual`). Se aplican con `npm run db:ddl`.
+- **Proyecto Power BI listo para abrir (`.pbip`):** `powerbi/LesGo_Logistica_KPIs.pbip` contiene el modelo semántico TMDL conectado a Neon (sin credenciales guardadas), tabla `Dim_Calendario`, 4 relaciones activas, 22 medidas DAX en `_Medidas` y 3 páginas PBIR prediseñadas con la paleta LesGo.
+- **Tablero web en el ERP:** la pestaña **Analítica y KPIs** (visible únicamente para `COORDINADOR_LOGISTICA`, permiso `VER_ANALITICA`) consume `GET /api/logistica/kpis`, permite filtrar por fecha, courier y carga histórica, exportar CSV e incrustar un informe publicado de Power BI (`VITE_POWERBI_EMBED_URL` en `client/.env` o desde la interfaz).
+- **Guía de uso y publicación en Power BI Desktop:** ver [`docs/GUIA_POWER_BI.md`](docs/GUIA_POWER_BI.md).
