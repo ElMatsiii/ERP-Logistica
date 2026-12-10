@@ -387,3 +387,31 @@ describe('Controlador: el responsable sale de req.usuario, nunca del body (Fase 
     assert.deepEqual(llamadas.evento, ['GD-1', 'Despachado', { id_empleado: 23, nombre: 'Maximo Sazo' }, 'ok']);
   });
 });
+
+// ---------------------------------------------------------------------------
+describe('GET /pedidos-pendientes: solo OT sin guía (un pedido, una guía)', () => {
+  const ots = [
+    { id: 'OT-A', estado: 'CERRADO', guias: [] },
+    { id: 'OT-B', estado: 'CERRADO', guias: [{ id: 'GD-1', estado_actual: 'Preparado' }] },
+    { id: 'OT-C', estado: 'PENDIENTE' },
+    { id: 'OT-HIST-0001', estado: 'CERRADO', guias: [{ id: 'GD-HIST-0001', estado_actual: 'Entregado conforme' }] },
+    { id: 'OT-D', estado: 'PARCIAL', guias: [{ id: 'GD-2', estado_actual: 'Error de stock' }] },
+  ];
+  const servicioCon = (lista: any[]) =>
+    new LogisticaService({ getPedidosPendientes: async () => lista } as any, new InventarioEspia());
+
+  it('excluye las OT que ya tienen guía, en cualquier estado (incluidas las históricas)', async () => {
+    const ids = (await servicioCon(ots).getPedidosPendientes()).map((o: any) => o.id);
+    assert.deepEqual(ids, ['OT-A', 'OT-C']);
+  });
+
+  it('una OT sin la propiedad guias se considera sin guía', async () => {
+    const res = await servicioCon([{ id: 'OT-X', estado: 'CERRADO' }]).getPedidosPendientes();
+    assert.deepEqual(res.map((o: any) => o.id), ['OT-X']);
+  });
+
+  it('mantiene el orden y los datos que entrega el repositorio', async () => {
+    const res = await servicioCon(ots).getPedidosPendientes();
+    assert.equal(res[0], ots[0], 'el mismo objeto, sin copiar ni recortar campos');
+  });
+});

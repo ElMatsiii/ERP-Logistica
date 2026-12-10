@@ -99,13 +99,15 @@ npm run db:ddl        # ejecuta en orden db/ddl/001, 002, ... (idempotentes)
 npm run db:generate
 ```
 
-**Scripts de la integración con RRHH, en este orden** (ya aplicados en Neon):
+**Scripts de la integración con RRHH y de la carga histórica, en este orden** (ya aplicados en Neon):
 
 | Orden | Script | Qué hace | Cómo se aplica |
 |---|---|---|---|
 | 1 | `db/ddl/004_maestros_rrhh_compras.sql` | FK `NOT VALID` de operador y receptor hacia `rrhh.empleado` y de la OC hacia `compras` | `npm run db:ddl` o DBeaver |
 | 2 | `db/ddl/005_responsable_evento_tracking.sql` | Columna nullable `log_evento_tracking.id_empleado_responsable` con FK hacia `rrhh.empleado` | `npm run db:ddl` o DBeaver |
 | 3 | `db/datos/006_reasigna_ot_operador.sql` | Corrección de datos: reasigna al empleado #23 las OT abiertas del #5 | **Solo a mano en DBeaver**, revisando el `SELECT` antes del `COMMIT`. `db:ddl` no lo ejecuta |
+| 4 | `db/datos/007_carga_historica_guias.sql` | Carga histórica del Sprint 4: 120 guías de junio al 15 de octubre de 2026, con sus OT, bultos y 510 eventos (prefijos `OT-HIST-` y `GD-HIST-`). Evidencia en [docs/CARGA_HISTORICA_SPRINT4.md](docs/CARGA_HISTORICA_SPRINT4.md) | **Solo a mano en DBeaver**: revisar el `SELECT` previo y los de verificación antes del `COMMIT` |
+| 5 | `db/datos/008_borra_carga_historica.sql` | Deshace el 007: borra las guías `GD-HIST-%` (bultos y eventos en cascada) y las OT `OT-HIST-%`. No toca los datos reales | **Solo a mano en DBeaver, y solo si hay que deshacer la carga**. No se aplicó |
 
 Después del 005, `npm run db:generate` actualiza el cliente Prisma (el modelo ya incluye `id_empleado_responsable`).
 

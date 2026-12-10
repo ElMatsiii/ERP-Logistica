@@ -174,8 +174,13 @@ export class LogisticaService {
   /**
    * Obtiene las órdenes de trabajo disponibles y su estado.
    */
+  /**
+   * OT pendientes de despacho: las que todavía no tienen guía (un pedido, una guía).
+   * Las que ya tienen guía, incluidas las cargas históricas, se siguen en la consola de tracking.
+   */
   async getPedidosPendientes() {
-    return this.repository.getPedidosPendientes();
+    const ots = await this.repository.getPedidosPendientes();
+    return ots.filter((ot: any) => !(Array.isArray(ot.guias) && ot.guias.length > 0));
   }
 
   /**
