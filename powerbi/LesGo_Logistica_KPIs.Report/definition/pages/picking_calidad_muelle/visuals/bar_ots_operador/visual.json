@@ -1,5 +1,5 @@
 {
-  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.1.0/schema.json",
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.15.0/schema.json",
   "name": "bar_ots_operador",
   "position": {
     "x": 16,
@@ -10,7 +10,7 @@
     "tabOrder": 4000
   },
   "visual": {
-    "visualType": "stackedBarChart",
+    "visualType": "barChart",
     "query": {
       "queryState": {
         "Category": {
@@ -28,8 +28,8 @@
               },
               "queryRef": "v_kpi_picking.nombre_operador",
               "nativeQueryRef": "Operador",
-              "displayName": "Operador",
-              "active": true
+              "active": true,
+              "displayName": "Operador"
             }
           ]
         },
@@ -87,8 +87,7 @@
             },
             "direction": "Descending"
           }
-        ],
-        "isDefaultSort": false
+        ]
       }
     },
     "visualContainerObjects": {
