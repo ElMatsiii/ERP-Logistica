@@ -32,6 +32,8 @@ services:
       - RRHH_MODO=${RRHH_MODO:-}
       - JWT_SECRET=${JWT_SECRET:-}
       - JWT_EXPIRES_IN=${JWT_EXPIRES_IN:-8h}
+      # Claves de los módulos que leen de Logística (/api/modulos, p. ej. el CRM). Vacía = esas rutas responden 503.
+      - MODULE_API_KEYS=${MODULE_API_KEYS:-}
     extra_hosts:
       # Permite llegar a servicios de la máquina anfitriona también en Linux
       - "host.docker.internal:host-gateway"

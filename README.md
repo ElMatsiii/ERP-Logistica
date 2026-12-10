@@ -208,6 +208,20 @@ Logística consulta y confirma stock en la API REST de Inventario (`server/src/i
 - Al iniciar, el servidor indica en consola si usa el cliente **REAL** o **SIMULADO**.
 - `GET /api/logistica/integraciones/inventario` muestra el modo y si Inventario responde (`503` si no).
 
+### Integración con CRM (tracking)
+
+El CRM muestra a sus ejecutivos el tracking de las guías de cada cliente. Como `GET /api/logistica/tracking` exige el login de personas, el CRM lee una ruta aparte, de solo lectura, con el mismo formato y los mismos filtros (`busqueda`, `estado`, `transportista`, `fecha`), autenticada con clave de servicio:
+
+```http
+GET /api/modulos/crm/tracking?busqueda=GD-52341
+X-Caller-Module: crm
+X-Module-API-Key: <CLAVE_PRIVADA_DEL_CRM>
+```
+
+- La clave se configura en `MODULE_API_KEYS` (`{"crm":"<clave>"}`, de 64 o más caracteres; `openssl rand -hex 32`). Es la convención que documentó RRHH para las llamadas entre módulos.
+- Sin `MODULE_API_KEYS` responde `503`; sin cabeceras o con clave incorrecta, `401`; con la clave de otro módulo, `403`. Las cabeceras de módulo no abren ninguna ruta de `/api/logistica`.
+- Del lado del CRM: `LOGISTICA_API_URL=http://logistica-server:3001/api/modulos/crm` (compose central) y las dos cabeceras en su adaptador. Detalle en [`docs/integracion-crm.md`](docs/integracion-crm.md).
+
 ---
 
 ## Endpoints de la API REST (`/api/logistica`)
@@ -276,6 +290,7 @@ Todas las rutas de `/api/logistica` exigen un usuario identificado: un token de 
 | `POST` | `/api/logistica/ventas/cotizar-envio` | Público (Ventas). Cotización de opciones de envío y tarifas para checkout (solo lectura) |
 | `GET` | `/api/logistica/ventas/tracking/:criterio` | Público (Ventas). Seguimiento de envío por `id_pedido`, guía, OT o `num_seguimiento` (solo lectura) |
 | `GET` | `/api/logistica/kpis` | KPIs operativos y gerenciales del módulo (`?desde=&hasta=&transportista_id=&incluir_historicas=`, solo `COORDINADOR_LOGISTICA`) |
+| `GET` | `/api/modulos/crm/tracking` | Tracking para el CRM. Clave de servicio (`X-Caller-Module: crm` + `X-Module-API-Key`), no login de personas |
 | `GET` | `/api/health` | Público. Estado del servicio, conexión a BD y estado de RRHH (`rrhh: { modo, ok }`, con un tope de 3 s) |
 
 ---
