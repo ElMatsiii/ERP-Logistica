@@ -30,3 +30,8 @@ build
 # OS
 .DS_Store
 Thumbs.db
+
+# Power BI Project local caches (generados al abrir .pbip en Power BI Desktop)
+**/.pbi/localSettings.json
+**/.pbi/cache.abf
+**/.pbi/unappliedChanges.json

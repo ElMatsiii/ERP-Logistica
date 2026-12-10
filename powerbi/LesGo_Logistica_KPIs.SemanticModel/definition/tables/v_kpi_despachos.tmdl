@@ -1,0 +1,469 @@
+/// Tabla de hechos principal: 1 fila por guia de despacho (logistica.v_kpi_despachos)
+table v_kpi_despachos
+	lineageTag: 99d5536e-7198-40a4-a349-edda83f4f6b3
+
+	column guia_id
+		dataType: string
+		lineageTag: 1b9abcb1-41c6-4e15-a567-e085b47e56eb
+		summarizeBy: none
+		sourceColumn: guia_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column ot_id
+		dataType: string
+		lineageTag: aa76c593-0b64-4073-ad77-5000e206b9c8
+		summarizeBy: none
+		sourceColumn: ot_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column id_pedido
+		dataType: int64
+		formatString: 0
+		lineageTag: 0b25d71e-c5ec-4c15-afed-4cc8759b05da
+		summarizeBy: none
+		sourceColumn: id_pedido
+
+		annotation SummarizationSetBy = Automatic
+
+	column num_seguimiento
+		dataType: string
+		lineageTag: 5a478ca0-49d0-49eb-a612-049966b45a4e
+		summarizeBy: none
+		sourceColumn: num_seguimiento
+
+		annotation SummarizationSetBy = Automatic
+
+	column estado_actual
+		dataType: string
+		lineageTag: 2d2db3bc-af74-4f7c-accb-bb7c96dd79ef
+		summarizeBy: none
+		sourceColumn: estado_actual
+
+		annotation SummarizationSetBy = Automatic
+
+	column es_carga_historica
+		dataType: boolean
+		lineageTag: 4b19736d-1e2e-455e-a00e-6cb17f3caf58
+		summarizeBy: none
+		sourceColumn: es_carga_historica
+
+		annotation SummarizationSetBy = Automatic
+
+	column id_operador
+		dataType: int64
+		formatString: 0
+		lineageTag: b8567e83-e49d-4fd2-af61-435a72b7a738
+		summarizeBy: none
+		sourceColumn: id_operador
+
+		annotation SummarizationSetBy = Automatic
+
+	column nombre_operador
+		dataType: string
+		lineageTag: 5775eae3-eece-4c35-a6d7-391fad68d33a
+		summarizeBy: none
+		sourceColumn: nombre_operador
+
+		annotation SummarizationSetBy = Automatic
+
+	column transportista_id
+		dataType: int64
+		formatString: 0
+		lineageTag: 96153914-d9ae-4a78-a219-b90911cb57b2
+		summarizeBy: none
+		sourceColumn: transportista_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column transportista
+		dataType: string
+		lineageTag: 12591bc5-fe56-4bb3-af48-b7637fa3cc4e
+		summarizeBy: none
+		sourceColumn: transportista
+
+		annotation SummarizationSetBy = Automatic
+
+	column servicio_id
+		dataType: int64
+		formatString: 0
+		lineageTag: 84c021bc-b480-4443-a043-c77ea420eef9
+		summarizeBy: none
+		sourceColumn: servicio_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column servicio
+		dataType: string
+		lineageTag: eacf80ce-41c6-44d0-a4a1-148713f258b8
+		summarizeBy: none
+		sourceColumn: servicio
+
+		annotation SummarizationSetBy = Automatic
+
+	column dias_transito_comprometidos
+		dataType: int64
+		formatString: 0
+		lineageTag: 16285f9c-1452-4507-a312-87b141ae8e98
+		summarizeBy: average
+		sourceColumn: dias_transito_comprometidos
+
+		annotation SummarizationSetBy = Automatic
+
+	column comuna_id
+		dataType: int64
+		formatString: 0
+		lineageTag: 28a292aa-6942-44a1-a9ad-9c309be2d715
+		summarizeBy: none
+		sourceColumn: comuna_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column comuna
+		dataType: string
+		lineageTag: 58a55e3f-7b98-4014-a6d1-3b6281334db7
+		summarizeBy: none
+		sourceColumn: comuna
+
+		annotation SummarizationSetBy = Automatic
+
+	column region_id
+		dataType: int64
+		formatString: 0
+		lineageTag: 35b2a8a5-1fe6-482d-a732-ae105b9a67e7
+		summarizeBy: none
+		sourceColumn: region_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column region
+		dataType: string
+		lineageTag: 6f7ce08f-aeaf-4ce9-a823-82d41f29bf5d
+		summarizeBy: none
+		sourceColumn: region
+
+		annotation SummarizationSetBy = Automatic
+
+	column fecha_creacion_ot
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: bf9a6397-0484-4d0d-a90d-1cfaec304f23
+		summarizeBy: none
+		sourceColumn: fecha_creacion_ot
+
+		annotation SummarizationSetBy = Automatic
+
+	column fecha_emision
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: fcbe3f46-57a7-47c1-ac65-5c845c94cc12
+		summarizeBy: none
+		sourceColumn: fecha_emision
+
+		annotation SummarizationSetBy = Automatic
+
+	column fecha_emision_dia
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: 63f256ba-9e60-4976-abfb-3467971d3e5f
+		summarizeBy: none
+		sourceColumn: fecha_emision_dia
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column anio_emision
+		dataType: int64
+		formatString: 0
+		lineageTag: a053466a-f991-41c2-abc0-88d3fa94c3dd
+		summarizeBy: none
+		sourceColumn: anio_emision
+
+		annotation SummarizationSetBy = Automatic
+
+	column mes_emision
+		dataType: int64
+		formatString: 0
+		lineageTag: 1bc963d3-26ca-4f6a-af4e-b5c01cdc5fd5
+		summarizeBy: none
+		sourceColumn: mes_emision
+
+		annotation SummarizationSetBy = Automatic
+
+	column periodo_emision
+		dataType: string
+		lineageTag: 70fdf800-2133-4250-ac2d-3a43b34456bc
+		summarizeBy: none
+		sourceColumn: periodo_emision
+
+		annotation SummarizationSetBy = Automatic
+
+	column fecha_preparado
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: 1d1e83ef-701a-4b72-a3cf-54bdd024eb5a
+		summarizeBy: none
+		sourceColumn: fecha_preparado
+
+		annotation SummarizationSetBy = Automatic
+
+	column fecha_despacho
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: 7857da48-80ec-4979-af97-86ef0ecb4571
+		summarizeBy: none
+		sourceColumn: fecha_despacho
+
+		annotation SummarizationSetBy = Automatic
+
+	column fecha_en_transito
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: 22f4889b-ca6b-4942-a9a7-7210fa226d9c
+		summarizeBy: none
+		sourceColumn: fecha_en_transito
+
+		annotation SummarizationSetBy = Automatic
+
+	column fecha_primer_intento_fallido
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: 78fb202b-c1a5-459d-aaf5-5edc4d16d49c
+		summarizeBy: none
+		sourceColumn: fecha_primer_intento_fallido
+
+		annotation SummarizationSetBy = Automatic
+
+	column fecha_entrega
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: 77772c96-4353-4dd6-abb4-f63986e0d53e
+		summarizeBy: none
+		sourceColumn: fecha_entrega
+
+		annotation SummarizationSetBy = Automatic
+
+	column fecha_entrega_dia
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: c15c73dc-be2d-4e19-a9ce-137f4e1a8c66
+		summarizeBy: none
+		sourceColumn: fecha_entrega_dia
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column costo_envio
+		dataType: double
+		formatString: $ #,##0
+		lineageTag: 36c4cdec-c825-49f6-a658-7b52e6d184b7
+		summarizeBy: sum
+		sourceColumn: costo_envio
+
+		annotation SummarizationSetBy = Automatic
+
+	column factor_volumetrico_aplicado
+		dataType: int64
+		formatString: 0
+		lineageTag: c8c9e59a-bb84-4a42-ab89-2e45a02fbf02
+		summarizeBy: none
+		sourceColumn: factor_volumetrico_aplicado
+
+		annotation SummarizationSetBy = Automatic
+
+	column peso_real_total_kg
+		dataType: double
+		formatString: #,##0.00
+		lineageTag: d4d0f1cd-618b-4bcf-a466-84e99a10b3d2
+		summarizeBy: sum
+		sourceColumn: peso_real_total_kg
+
+		annotation SummarizationSetBy = Automatic
+
+	column peso_volumetrico_total_kg
+		dataType: double
+		formatString: #,##0.00
+		lineageTag: 0308c2e3-8390-443f-a9ff-a3c7d6e3bbff
+		summarizeBy: sum
+		sourceColumn: peso_volumetrico_total_kg
+
+		annotation SummarizationSetBy = Automatic
+
+	column peso_cobrado_kg
+		dataType: double
+		formatString: #,##0.00
+		lineageTag: 44ee3354-e1e5-4da3-adba-a1fed7691249
+		summarizeBy: sum
+		sourceColumn: peso_cobrado_kg
+
+		annotation SummarizationSetBy = Automatic
+
+	column cobrado_por_volumen
+		dataType: boolean
+		lineageTag: d0cda2dd-8400-4426-acc9-8b23c18d17ac
+		summarizeBy: none
+		sourceColumn: cobrado_por_volumen
+
+		annotation SummarizationSetBy = Automatic
+
+	column costo_por_kg_cobrado
+		dataType: double
+		formatString: $ #,##0
+		lineageTag: 8b4c2ecc-bb2e-4c47-a7b1-6a99b707783a
+		summarizeBy: average
+		sourceColumn: costo_por_kg_cobrado
+
+		annotation SummarizationSetBy = Automatic
+
+	column cantidad_bultos
+		dataType: int64
+		formatString: 0
+		lineageTag: a2f75dc4-74fb-44be-a296-6fb520ac8745
+		summarizeBy: sum
+		sourceColumn: cantidad_bultos
+
+		annotation SummarizationSetBy = Automatic
+
+	column volumen_total_cm3
+		dataType: double
+		formatString: #,##0.00
+		lineageTag: a3500c55-b853-4df5-a087-55a77b77b169
+		summarizeBy: sum
+		sourceColumn: volumen_total_cm3
+
+		annotation SummarizationSetBy = Automatic
+
+	column unidades_solicitadas
+		dataType: int64
+		formatString: 0
+		lineageTag: f8b64b66-8fa3-40d5-a55b-b3e9796bc7a9
+		summarizeBy: sum
+		sourceColumn: unidades_solicitadas
+
+		annotation SummarizationSetBy = Automatic
+
+	column unidades_despachadas
+		dataType: int64
+		formatString: 0
+		lineageTag: 927dce4e-3010-47dc-a191-b9f95921b954
+		summarizeBy: sum
+		sourceColumn: unidades_despachadas
+
+		annotation SummarizationSetBy = Automatic
+
+	column horas_preparacion
+		dataType: double
+		formatString: 0.00
+		lineageTag: 68d7c6a3-241a-406d-ac7e-8c9e2379f04e
+		summarizeBy: average
+		sourceColumn: horas_preparacion
+
+		annotation SummarizationSetBy = Automatic
+
+	column horas_transito
+		dataType: double
+		formatString: 0.00
+		lineageTag: f5f10110-20f6-4fb6-a8ef-7322a8046ea6
+		summarizeBy: average
+		sourceColumn: horas_transito
+
+		annotation SummarizationSetBy = Automatic
+
+	column dias_transito_real
+		dataType: double
+		formatString: 0.00
+		lineageTag: 7254a0b3-fd5c-4cd1-a7ad-9ab35207cd40
+		summarizeBy: average
+		sourceColumn: dias_transito_real
+
+		annotation SummarizationSetBy = Automatic
+
+	column entregado
+		dataType: boolean
+		lineageTag: c60e4b7d-7abb-493a-a228-7b9645dc73a1
+		summarizeBy: none
+		sourceColumn: entregado
+
+		annotation SummarizationSetBy = Automatic
+
+	column entregado_a_tiempo
+		dataType: boolean
+		lineageTag: 121355ba-7e01-49c8-a5a7-36f54061a474
+		summarizeBy: none
+		sourceColumn: entregado_a_tiempo
+
+		annotation SummarizationSetBy = Automatic
+
+	column tuvo_entrega_fallida
+		dataType: boolean
+		lineageTag: fd226865-b75f-4475-a34d-03ab7bd9336e
+		summarizeBy: none
+		sourceColumn: tuvo_entrega_fallida
+
+		annotation SummarizationSetBy = Automatic
+
+	column cantidad_intentos_fallidos
+		dataType: int64
+		formatString: 0
+		lineageTag: c37b0cd2-f80d-4816-a659-e456c23984bf
+		summarizeBy: sum
+		sourceColumn: cantidad_intentos_fallidos
+
+		annotation SummarizationSetBy = Automatic
+
+	column entregado_primer_intento
+		dataType: boolean
+		lineageTag: fc26c8fb-1f2b-4859-a17f-f36876c51e67
+		summarizeBy: none
+		sourceColumn: entregado_primer_intento
+
+		annotation SummarizationSetBy = Automatic
+
+	column total_eventos
+		dataType: int64
+		formatString: 0
+		lineageTag: 98e88626-c88c-4232-aa63-28ae4b144d0b
+		summarizeBy: sum
+		sourceColumn: total_eventos
+
+		annotation SummarizationSetBy = Automatic
+
+	column cantidad_incidencias
+		dataType: int64
+		formatString: 0
+		lineageTag: 1433ba6b-bf97-4dbf-a713-c570ae9f35a3
+		summarizeBy: sum
+		sourceColumn: cantidad_incidencias
+
+		annotation SummarizationSetBy = Automatic
+
+	column derivada_postventa
+		dataType: boolean
+		lineageTag: 6f7c6952-347e-408b-a141-ab2536c2136b
+		summarizeBy: none
+		sourceColumn: derivada_postventa
+
+		annotation SummarizationSetBy = Automatic
+
+	column incidencia_resuelta
+		dataType: boolean
+		lineageTag: 76956104-145d-4ff8-a571-7096faa6a02c
+		summarizeBy: none
+		sourceColumn: incidencia_resuelta
+
+		annotation SummarizationSetBy = Automatic
+
+	partition v_kpi_despachos = m
+		mode: import
+		source =
+				let
+				    Origen = PostgreSQL.Database("ep-royal-glade-ac55fitc-pooler.sa-east-1.aws.neon.tech", "si2_22026"),
+				    Vista = Origen{[Schema="logistica",Item="v_kpi_despachos"]}[Data],
+				    Tipos = Table.TransformColumnTypes(Vista, {{"guia_id", type text}, {"ot_id", type text}, {"id_pedido", Int64.Type}, {"num_seguimiento", type text}, {"estado_actual", type text}, {"es_carga_historica", type logical}, {"id_operador", Int64.Type}, {"nombre_operador", type text}, {"transportista_id", Int64.Type}, {"transportista", type text}, {"servicio_id", Int64.Type}, {"servicio", type text}, {"dias_transito_comprometidos", Int64.Type}, {"comuna_id", Int64.Type}, {"comuna", type text}, {"region_id", Int64.Type}, {"region", type text}, {"fecha_creacion_ot", type datetime}, {"fecha_emision", type datetime}, {"fecha_emision_dia", type date}, {"anio_emision", Int64.Type}, {"mes_emision", Int64.Type}, {"periodo_emision", type text}, {"fecha_preparado", type datetime}, {"fecha_despacho", type datetime}, {"fecha_en_transito", type datetime}, {"fecha_primer_intento_fallido", type datetime}, {"fecha_entrega", type datetime}, {"fecha_entrega_dia", type date}, {"costo_envio", type number}, {"factor_volumetrico_aplicado", Int64.Type}, {"peso_real_total_kg", type number}, {"peso_volumetrico_total_kg", type number}, {"peso_cobrado_kg", type number}, {"cobrado_por_volumen", type logical}, {"costo_por_kg_cobrado", type number}, {"cantidad_bultos", Int64.Type}, {"volumen_total_cm3", type number}, {"unidades_solicitadas", Int64.Type}, {"unidades_despachadas", Int64.Type}, {"horas_preparacion", type number}, {"horas_transito", type number}, {"dias_transito_real", type number}, {"entregado", type logical}, {"entregado_a_tiempo", type logical}, {"tuvo_entrega_fallida", type logical}, {"cantidad_intentos_fallidos", Int64.Type}, {"entregado_primer_intento", type logical}, {"total_eventos", Int64.Type}, {"cantidad_incidencias", Int64.Type}, {"derivada_postventa", type logical}, {"incidencia_resuelta", type logical}})
+				in
+				    Tipos
+
+	annotation PBI_ResultType = Table

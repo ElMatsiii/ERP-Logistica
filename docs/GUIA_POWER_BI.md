@@ -4,6 +4,30 @@
 
 ---
 
+## 0. Inicio Rápido: Abrir el Proyecto Listo en Power BI Desktop
+
+El repositorio ya incluye el proyecto Power BI completo en formato **PBIP (TMDL + PBIR)** listo para abrir en Power BI Desktop:
+
+- **Archivo a abrir:** `powerbi/LesGo_Logistica_KPIs.pbip`
+- **Qué trae preconfigurado:**
+  - Conexión Power Query (M) a Neon PostgreSQL (`si2_22026`, esquema `logistica`, sin contraseñas guardadas) para las 4 vistas (`v_kpi_despachos`, `v_kpi_picking`, `v_kpi_recepciones`, `v_kpi_recepciones_detalle`).
+  - Tabla calendario `Dim_Calendario` marcada como Tabla de fechas y las 4 relaciones activas `1 -> *`.
+  - Tabla `_Medidas` con las **22 medidas DAX** (las 17 del catálogo + 5 medidas auxiliares de cubicación y muelle) organizadas en carpetas.
+  - **3 páginas ya diseñadas** (32 visuales con paleta corporativa LesGo):
+    1. *Resumen Ejecutivo y SLA*
+    2. *Couriers, Costos y Cubicación*
+    3. *Picking y Calidad en Muelle*
+
+### Pasos para refrescar y publicar:
+1. Haz doble clic en `powerbi/LesGo_Logistica_KPIs.pbip` (se abre en **Power BI Desktop**).
+2. Haz clic en **Actualizar** (en la barra superior). Cuando Power BI pida credenciales de PostgreSQL, selecciona **Base de datos**, ingresa el usuario y contraseña de Neon (con cifrado SSL habilitado) y confirma.
+3. Revisa las 3 páginas con los datos vivos de Neon. Si lo necesitas en un solo archivo, guarda una copia con **Archivo -> Guardar como -> Archivo de Power BI (.pbix)**.
+4. Haz clic en **Publicar** (requiere iniciar sesión con tu cuenta institucional/Microsoft de Power BI) para subirlo a Power BI Service y luego pegar la URL en el ERP (sección 6).
+
+> Las secciones 1 a 5 documentan la arquitectura y fórmulas de referencia en caso de que necesites auditar o recrear alguna parte manualmente.
+
+---
+
 ## 1. Preparación de la Base de Datos en Neon
 
 Antes de abrir Power BI Desktop, asegúrate de tener aplicadas las vistas analíticas en el esquema `logistica`:

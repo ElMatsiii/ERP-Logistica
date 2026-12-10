@@ -1,0 +1,205 @@
+/// Catalogo centralizado de medidas DAX del Modulo de Logistica y Transporte
+table _Medidas
+	lineageTag: de41f8d2-c7bf-47d3-a2fc-4dbde999eb21
+
+	/// Total de guias de despacho emitidas
+	measure 'Total Guias' = COUNTROWS(v_kpi_despachos)
+		formatString: #,##0
+		displayFolder: 01. SLA y Nivel de Servicio
+		lineageTag: 3632fa86-2cbb-4641-a356-34c58c7e04cc
+
+	/// Guias en estado Entregado conforme
+	measure 'Guias Entregadas' =
+			CALCULATE(
+			    COUNTROWS(v_kpi_despachos),
+			    v_kpi_despachos[entregado] = TRUE()
+			)
+		formatString: #,##0
+		displayFolder: 01. SLA y Nivel de Servicio
+		lineageTag: 2220f3b9-2379-4563-a3e8-68c772768bac
+
+	/// Guias entregadas dentro del plazo comprometido del servicio
+	measure 'Entregas A Tiempo' =
+			CALCULATE(
+			    COUNTROWS(v_kpi_despachos),
+			    v_kpi_despachos[entregado_a_tiempo] = TRUE()
+			)
+		formatString: #,##0
+		displayFolder: 01. SLA y Nivel de Servicio
+		lineageTag: 1a0008b4-29e1-49c6-ad49-e7e237de4353
+
+	/// Guias entregadas con fechas de despacho y entrega validas para evaluar OTD
+	measure 'Evaluables OTD' =
+			CALCULATE(
+			    COUNTROWS(v_kpi_despachos),
+			    NOT ISBLANK(v_kpi_despachos[entregado_a_tiempo])
+			)
+		formatString: #,##0
+		displayFolder: 01. SLA y Nivel de Servicio
+		lineageTag: 1e60de65-9b3e-46fd-a974-53654c7c81b5
+
+	/// On-Time Delivery: porcentaje de entregas dentro del SLA comprometido (meta >= 90%)
+	measure 'OTD %' = DIVIDE([Entregas A Tiempo], [Evaluables OTD], BLANK())
+		formatString: 0.0%
+		displayFolder: 01. SLA y Nivel de Servicio
+		lineageTag: eb2b10dc-28a6-4940-a917-1a318dfc6253
+
+	/// First-Attempt Delivery Rate: entregas exitosas sin ningun intento fallido previo
+	measure 'FADR % (Primer Intento)' =
+			VAR PrimerIntento =
+			    CALCULATE(
+			        COUNTROWS(v_kpi_despachos),
+			        v_kpi_despachos[entregado_primer_intento] = TRUE()
+			    )
+			RETURN
+			DIVIDE(PrimerIntento, [Guias Entregadas], BLANK())
+		formatString: 0.0%
+		displayFolder: 01. SLA y Nivel de Servicio
+		lineageTag: c3218604-1ee8-4626-a55e-52e45fbd5c0a
+
+	/// Porcentaje de guias que registraron al menos un evento de Entrega Fallida
+	measure 'Tasa Entregas Fallidas %' =
+			VAR ConFalla =
+			    CALCULATE(
+			        COUNTROWS(v_kpi_despachos),
+			        v_kpi_despachos[tuvo_entrega_fallida] = TRUE()
+			    )
+			RETURN
+			DIVIDE(ConFalla, [Total Guias], 0)
+		formatString: 0.0%
+		displayFolder: 01. SLA y Nivel de Servicio
+		lineageTag: bdad01aa-2024-4360-aa48-fc68ac5be46c
+
+	/// Meta objetivo de cumplimiento OTD (90%)
+	measure 'Meta OTD' = 0.90
+		formatString: 0.0%
+		displayFolder: 01. SLA y Nivel de Servicio
+		lineageTag: 1de75d99-0cb3-4640-a5d1-bcfae7d24456
+
+	/// Tiempo promedio en dias entre evento Despachado y Entregado conforme
+	measure 'Lead Time Transito (Dias)' = AVERAGE(v_kpi_despachos[dias_transito_real])
+		formatString: 0.00
+		displayFolder: 02. Tiempos Logisticos
+		lineageTag: 71aab984-506f-4a20-ae9c-26ec2072be39
+
+	/// Tiempo promedio en horas entre creacion de OT y emision de guia
+	measure 'Lead Time Preparacion (Horas)' = AVERAGE(v_kpi_despachos[horas_preparacion])
+		formatString: 0.00
+		displayFolder: 02. Tiempos Logisticos
+		lineageTag: 54c73b81-e32e-470f-aa64-c421159ddeb9
+
+	/// Suma total de costos de envio (CLP)
+	measure 'Costo Total Fletes' = SUM(v_kpi_despachos[costo_envio])
+		formatString: $ #,##0
+		displayFolder: 03. Costos y Cubicacion
+		lineageTag: 6830ccbc-814e-4cfc-a2ff-963f501021a5
+
+	/// Costo promedio de flete por guia emitida (CLP)
+	measure 'Costo Promedio Flete' = AVERAGE(v_kpi_despachos[costo_envio])
+		formatString: $ #,##0
+		displayFolder: 03. Costos y Cubicacion
+		lineageTag: 89ec76cb-d56a-485c-add1-99678fb1e7d0
+
+	/// Costo promedio por kilogramo cobrado (mayor entre peso real y peso volumetrico)
+	measure 'Costo por Kg Cobrado' =
+			DIVIDE(
+			    SUM(v_kpi_despachos[costo_envio]),
+			    SUM(v_kpi_despachos[peso_cobrado_kg]),
+			    0
+			)
+		formatString: $ #,##0
+		displayFolder: 03. Costos y Cubicacion
+		lineageTag: 29fd1de1-7d47-406a-aa03-7a38eb195f81
+
+	/// Proporcion de guias tarificadas por peso volumetrico en lugar de peso real
+	measure '% Cobrado por Volumen' =
+			VAR PorVolumen =
+			    CALCULATE(
+			        COUNTROWS(v_kpi_despachos),
+			        v_kpi_despachos[cobrado_por_volumen] = TRUE()
+			    )
+			RETURN
+			DIVIDE(PorVolumen, [Total Guias], 0)
+		formatString: 0.0%
+		displayFolder: 03. Costos y Cubicacion
+		lineageTag: b43ad3c7-8e8e-45c4-ad94-693beed4679f
+
+	/// Suma del peso fisico real despachado en kilogramos
+	measure 'Peso Real Total (kg)' = SUM(v_kpi_despachos[peso_real_total_kg])
+		formatString: #,##0.00
+		displayFolder: 03. Costos y Cubicacion
+		lineageTag: c5cd0b46-f7c2-460f-ae0f-8f26ebb6acd0
+
+	/// Suma del peso volumetrico calculado en kilogramos
+	measure 'Peso Volumetrico Total (kg)' = SUM(v_kpi_despachos[peso_volumetrico_total_kg])
+		formatString: #,##0.00
+		displayFolder: 03. Costos y Cubicacion
+		lineageTag: 8a0f7f61-6f62-437a-a32f-4edc452fc7b8
+
+	/// Porcentaje de unidades recolectadas respecto a unidades solicitadas en OTs
+	measure 'Fill Rate Picking %' =
+			DIVIDE(
+			    SUM(v_kpi_picking[unidades_recolectadas]),
+			    SUM(v_kpi_picking[unidades_solicitadas]),
+			    BLANK()
+			)
+		formatString: 0.0%
+		displayFolder: 04. Picking y Muelle
+		lineageTag: 8fe021a8-dfab-4c1a-ad4a-9099ce84e9cc
+
+	/// Cantidad total de ordenes de trabajo de picking
+	measure 'Total OTs Picking' = COUNTROWS(v_kpi_picking)
+		formatString: #,##0
+		displayFolder: 04. Picking y Muelle
+		lineageTag: 366ebfbf-c587-4221-a32d-8a57912debcd
+
+	/// Porcentaje de actas de recepcion en muelle en estado CONFORME
+	measure 'Conformidad Recepciones %' =
+			VAR Conformes =
+			    CALCULATE(
+			        COUNTROWS(v_kpi_recepciones),
+			        v_kpi_recepciones[es_conforme] = TRUE()
+			    )
+			RETURN
+			DIVIDE(Conformes, COUNTROWS(v_kpi_recepciones), BLANK())
+		formatString: 0.0%
+		displayFolder: 04. Picking y Muelle
+		lineageTag: 2128189a-3401-41fc-aeed-fc4f2e2be3cf
+
+	/// Porcentaje de unidades recibidas con dano en muelle
+	measure 'Tasa Dano Muelle %' =
+			DIVIDE(
+			    SUM(v_kpi_recepciones[unidades_danadas]),
+			    SUM(v_kpi_recepciones[unidades_recibidas]),
+			    BLANK()
+			)
+		formatString: 0.0%
+		displayFolder: 04. Picking y Muelle
+		lineageTag: 40259f9b-cb88-4abd-a84b-b46fcf120ef6
+
+	/// Total de unidades aptas recibidas en muelle
+	measure 'Unidades Aptas Muelle' = SUM(v_kpi_recepciones[unidades_aptas])
+		formatString: #,##0
+		displayFolder: 04. Picking y Muelle
+		lineageTag: fdc35627-9e92-4c97-afa2-b19561cd3991
+
+	/// Total de unidades danadas en el detalle de recepciones para Pareto de motivos
+	measure 'Unidades Danadas Detalle' = SUM(v_kpi_recepciones_detalle[cantidad_danada])
+		formatString: #,##0
+		displayFolder: 04. Picking y Muelle
+		lineageTag: 56f0468f-aedf-4e5e-ac8f-d363216caf34
+
+	column Value
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: e27b30d2-63d8-406e-aee9-5dd4cf48a124
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [Value]
+
+		annotation SummarizationSetBy = Automatic
+
+	partition _Medidas = calculated
+		mode: import
+		source = { 0 }

@@ -1,0 +1,82 @@
+/// Tabla calendario unificada para despachos, picking y recepciones
+table Dim_Calendario
+	lineageTag: 5d752405-48ce-4ae3-a0c8-fd258a40b6f4
+	dataCategory: Time
+
+	column Date
+		dataType: dateTime
+		isKey
+		formatString: yyyy-mm-dd
+		lineageTag: 768cbc1e-1ff1-42fd-a557-04593ff75986
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [Date]
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Anio
+		dataType: int64
+		formatString: 0
+		lineageTag: fcec4901-d10f-493a-a302-66ad99763d2c
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [Anio]
+
+		annotation SummarizationSetBy = User
+
+	column MesNum
+		dataType: int64
+		formatString: 0
+		lineageTag: 16958f7f-7902-4b1e-a596-56a321e6cd39
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [MesNum]
+
+		annotation SummarizationSetBy = User
+
+	column MesNombre
+		dataType: string
+		lineageTag: 67e6909a-57ab-480d-a4e7-1c1b634df4e3
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [MesNombre]
+		sortByColumn: Periodo
+
+		annotation SummarizationSetBy = Automatic
+
+	column Periodo
+		dataType: string
+		lineageTag: fe014bef-6cdc-4ff0-abff-607ab9f3d600
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [Periodo]
+
+		annotation SummarizationSetBy = Automatic
+
+	column Trimestre
+		dataType: string
+		lineageTag: 4019b700-f492-4b90-aa4b-7a113ab9cfa1
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [Trimestre]
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Dim_Calendario = calculated
+		mode: import
+		source =
+				VAR MinDatos = MIN(v_kpi_despachos[fecha_emision_dia])
+				VAR MaxDatos = MAX(v_kpi_despachos[fecha_emision_dia])
+				VAR FechaMin = IF(ISBLANK(MinDatos), DATE(2026, 6, 1), MIN(MinDatos, DATE(2026, 6, 1)))
+				VAR FechaMax = IF(ISBLANK(MaxDatos), MAX(DATE(2026, 12, 31), TODAY()), MAX(MaxDatos, TODAY()))
+				RETURN
+				ADDCOLUMNS(
+				    CALENDAR(FechaMin, FechaMax),
+				    "Anio", YEAR([Date]),
+				    "MesNum", MONTH([Date]),
+				    "MesNombre", FORMAT([Date], "mmm yyyy"),
+				    "Periodo", FORMAT([Date], "YYYY-MM"),
+				    "Trimestre", "T" & FORMAT([Date], "Q") & "-" & YEAR([Date])
+				)

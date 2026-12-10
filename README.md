@@ -275,5 +275,6 @@ Todas las rutas de `/api/logistica` exigen un usuario identificado: un token de 
 ### 7. Analítica, KPIs y Power BI (Sprint 4)
 
 - **Vistas SQL para Power BI:** `db/ddl/006_vistas_kpis_powerbi.sql` crea de forma idempotente 5 vistas de solo lectura dentro del esquema `logistica` (`v_kpi_despachos`, `v_kpi_picking`, `v_kpi_recepciones`, `v_kpi_recepciones_detalle` y `v_kpi_resumen_mensual`). Se aplican con `npm run db:ddl`.
+- **Proyecto Power BI listo para abrir (`.pbip`):** `powerbi/LesGo_Logistica_KPIs.pbip` contiene el modelo semántico TMDL conectado a Neon (sin credenciales guardadas), tabla `Dim_Calendario`, 4 relaciones activas, 22 medidas DAX en `_Medidas` y 3 páginas PBIR prediseñadas con la paleta LesGo.
 - **Tablero web en el ERP:** la pestaña **Analítica y KPIs** (visible únicamente para `COORDINADOR_LOGISTICA`, permiso `VER_ANALITICA`) consume `GET /api/logistica/kpis`, permite filtrar por fecha, courier y carga histórica, exportar CSV e incrustar un informe publicado de Power BI (`VITE_POWERBI_EMBED_URL` en `client/.env` o desde la interfaz).
-- **Guía de construcción en Power BI Desktop:** ver [`docs/GUIA_POWER_BI.md`](docs/GUIA_POWER_BI.md) con el paso a paso de conexión a Neon PostgreSQL, modelo de datos, medidas DAX listas para copiar y diseño de páginas.
+- **Guía de uso y publicación en Power BI Desktop:** ver [`docs/GUIA_POWER_BI.md`](docs/GUIA_POWER_BI.md).

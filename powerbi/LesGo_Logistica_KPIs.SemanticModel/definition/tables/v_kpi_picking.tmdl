@@ -1,0 +1,179 @@
+/// Eficiencia de recoleccion y Fill Rate por OT (logistica.v_kpi_picking)
+table v_kpi_picking
+	lineageTag: b2445b8d-3a85-43a8-a4fa-9099a029022a
+
+	column ot_id
+		dataType: string
+		lineageTag: 9c4166f9-2478-4e2a-a09f-68343e1001c9
+		summarizeBy: none
+		sourceColumn: ot_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column id_pedido
+		dataType: int64
+		formatString: 0
+		lineageTag: a9ab5f54-0099-4a31-aa09-04e136a63e39
+		summarizeBy: none
+		sourceColumn: id_pedido
+
+		annotation SummarizationSetBy = Automatic
+
+	column id_operador
+		dataType: int64
+		formatString: 0
+		lineageTag: 8f7c620b-e8b7-4d69-a17c-a678d5fb625a
+		summarizeBy: none
+		sourceColumn: id_operador
+
+		annotation SummarizationSetBy = Automatic
+
+	column nombre_operador
+		dataType: string
+		lineageTag: 6aa84298-6272-4f4a-a012-e631a47557df
+		summarizeBy: none
+		sourceColumn: nombre_operador
+
+		annotation SummarizationSetBy = Automatic
+
+	column estado_ot
+		dataType: string
+		lineageTag: db0e65c7-94ff-4628-a909-4d52b6d777a9
+		summarizeBy: none
+		sourceColumn: estado_ot
+
+		annotation SummarizationSetBy = Automatic
+
+	column es_carga_historica
+		dataType: boolean
+		lineageTag: 74b12c3e-7aec-4b49-a649-4756b3e42270
+		summarizeBy: none
+		sourceColumn: es_carga_historica
+
+		annotation SummarizationSetBy = Automatic
+
+	column fecha_creacion
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: 981b6187-ef77-45a9-a9f8-94cc0efdc6d2
+		summarizeBy: none
+		sourceColumn: fecha_creacion
+
+		annotation SummarizationSetBy = Automatic
+
+	column fecha_creacion_dia
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: d058579a-834f-4f7d-a62a-eca027c4b90d
+		summarizeBy: none
+		sourceColumn: fecha_creacion_dia
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column periodo_creacion
+		dataType: string
+		lineageTag: 118fd64b-6901-4fb5-a5e5-33e632619756
+		summarizeBy: none
+		sourceColumn: periodo_creacion
+
+		annotation SummarizationSetBy = Automatic
+
+	column comuna
+		dataType: string
+		lineageTag: d9e02798-5736-4437-abac-54e661cffc05
+		summarizeBy: none
+		sourceColumn: comuna
+
+		annotation SummarizationSetBy = Automatic
+
+	column region
+		dataType: string
+		lineageTag: cd8ba52c-07f2-4407-a230-836048b1d51f
+		summarizeBy: none
+		sourceColumn: region
+
+		annotation SummarizationSetBy = Automatic
+
+	column tiene_guia
+		dataType: boolean
+		lineageTag: ac520064-c797-46c9-a74b-8ef30635d5ba
+		summarizeBy: none
+		sourceColumn: tiene_guia
+
+		annotation SummarizationSetBy = Automatic
+
+	column guia_id
+		dataType: string
+		lineageTag: bda4ee99-8117-4ac6-afa7-4d2881a39a7f
+		summarizeBy: none
+		sourceColumn: guia_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column fecha_emision_guia
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: cd20e796-0331-4612-a266-b5bbdc9d0829
+		summarizeBy: none
+		sourceColumn: fecha_emision_guia
+
+		annotation SummarizationSetBy = Automatic
+
+	column lineas_totales
+		dataType: int64
+		formatString: 0
+		lineageTag: 2b566bdc-e26d-427d-a8cd-b71056645a5b
+		summarizeBy: sum
+		sourceColumn: lineas_totales
+
+		annotation SummarizationSetBy = Automatic
+
+	column unidades_solicitadas
+		dataType: int64
+		formatString: 0
+		lineageTag: c8f748af-7a32-4efe-ad5f-867502e720b5
+		summarizeBy: sum
+		sourceColumn: unidades_solicitadas
+
+		annotation SummarizationSetBy = Automatic
+
+	column unidades_recolectadas
+		dataType: int64
+		formatString: 0
+		lineageTag: 2d48956a-6a72-467d-a160-21bcaeb8aec1
+		summarizeBy: sum
+		sourceColumn: unidades_recolectadas
+
+		annotation SummarizationSetBy = Automatic
+
+	column unidades_faltantes
+		dataType: int64
+		formatString: 0
+		lineageTag: 9b415463-f35e-4ee5-ae59-1e8636158450
+		summarizeBy: sum
+		sourceColumn: unidades_faltantes
+
+		annotation SummarizationSetBy = Automatic
+
+	column fill_rate_pct
+		dataType: double
+		formatString: 0.00
+		lineageTag: c9d1956c-a1ca-4c23-ae02-4e11bd5bdd11
+		summarizeBy: average
+		sourceColumn: fill_rate_pct
+
+		annotation SummarizationSetBy = Automatic
+
+	partition v_kpi_picking = m
+		mode: import
+		source =
+				let
+				    Origen = PostgreSQL.Database("ep-royal-glade-ac55fitc-pooler.sa-east-1.aws.neon.tech", "si2_22026"),
+				    Vista = Origen{[Schema="logistica",Item="v_kpi_picking"]}[Data],
+				    Tipos = Table.TransformColumnTypes(Vista, {{"ot_id", type text}, {"id_pedido", Int64.Type}, {"id_operador", Int64.Type}, {"nombre_operador", type text}, {"estado_ot", type text}, {"es_carga_historica", type logical}, {"fecha_creacion", type datetime}, {"fecha_creacion_dia", type date}, {"periodo_creacion", type text}, {"comuna", type text}, {"region", type text}, {"tiene_guia", type logical}, {"guia_id", type text}, {"fecha_emision_guia", type datetime}, {"lineas_totales", Int64.Type}, {"unidades_solicitadas", Int64.Type}, {"unidades_recolectadas", Int64.Type}, {"unidades_faltantes", Int64.Type}, {"fill_rate_pct", type number}})
+				in
+				    Tipos
+
+	annotation PBI_ResultType = Table
