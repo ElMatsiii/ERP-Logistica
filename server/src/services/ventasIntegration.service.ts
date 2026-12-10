@@ -286,9 +286,11 @@ export class VentasIntegrationService {
         : null;
 
     const ubicacionDestino = guia.direccion?.comuna?.nombre || 'Centro de Distribución';
+    const numeroLimpio =
+      guia.direccion?.numero && guia.direccion.numero !== 'S/N' ? guia.direccion.numero : '';
     const direccionDestino = guia.direccion
       ? [
-          `${guia.direccion.calle || ''} ${guia.direccion.numero || ''}`.trim(),
+          `${guia.direccion.calle || ''} ${numeroLimpio}`.trim(),
           guia.direccion.comuna?.nombre,
         ]
           .filter(Boolean)

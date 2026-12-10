@@ -69,5 +69,13 @@ export function createLogisticaRouter(opciones: OpcionesLogisticaRouter): Router
   // 8. Estado de la integración con Inventario (modo real o simulado, y si responde)
   router.get('/integraciones/inventario', ctrl.getEstadoInventario);
 
+  // 9. Integración pull con Ventas (E-Commerce): estado y sincronización idempotente de pedidos pagados
+  router.get('/integraciones/ventas', ctrl.getEstadoVentas);
+  router.post(
+    '/integraciones/ventas/sincronizar',
+    requerirPermiso('EMITIR_GUIA'),
+    ctrl.sincronizarPedidosVentas
+  );
+
   return router;
 }

@@ -217,3 +217,30 @@ try {
   envio = getEnvioPorPedido(pedido.id_pedido);
 }
 ```
+
+---
+
+## 5. Consumo de Pedidos Pagados desde Ventas hacia Logística (Pull)
+
+Siguiendo el handoff entregado por Ventas (`handoff-pedidos-pagados-logistica.md`), Logística consume por HTTP REST de solo lectura los pedidos pagados de Ventas mediante `server/src/integrations/ventas/` y genera OTs locales de forma idempotente en `logistica.log_ot_picking`.
+
+### Variables de entorno en Logística (`.env`)
+
+| Variable | Valor |
+|---|---|
+| `VENTAS_API_URL` | URL base del backend de Ventas (`http://localhost:5000` o `http://localhost:8080`). Vacía = cliente **SIMULADO** sin red. |
+| `VENTAS_API_KEY` | Clave de servicio (`LOGISTICA_INTEGRATION_API_KEY` de Ventas), enviada como `Authorization: Bearer <clave>`. |
+| `VENTAS_TIMEOUT_MS` | Tiempo máximo de espera por llamada en ms (por defecto `8000`). |
+
+### Endpoints internos en Logística (requieren sesión RRHH)
+- `GET /api/logistica/integraciones/ventas`: reporta el modo del cliente (`real` o `simulado`) y el estado de `GET /api/health` de Ventas (`503` si no responde).
+- `POST /api/logistica/integraciones/ventas/sincronizar` (permiso `EMITIR_GUIA`): ejecuta el pull paginado (`GET /api/integracion/logistica/pedidos?estado=pagada&limit=200&productos=true`), resuelve la comuna contra `log_comuna`, valida un operador disponible en RRHH y crea de forma atómica e idempotente (`id_pedido` / `OT-V-<id_pedido>`) la dirección y OT correspondiente.
+- Desde la pantalla **Emisión de Guía de Despacho**, el botón **Sincronizar Pedidos de Ventas** invoca este endpoint y actualiza el selector de OTs al instante.
+
+### Decisiones de contrato acordadas con Ventas
+- **D1 (`envio_seleccionado` en `null`):** aceptado; Logística asigna `transportista_id` y `servicio_id` al emitir la Guía de Despacho.
+- **D2 (`direccion_entrega` texto libre):** aceptado; Logística guarda `calle` completa y normaliza `numero: null` como `'S/N'` (sin mostrar `#S/N` en UI).
+- **D6 (`productos=true` por defecto):** aceptado; evita llamadas adicionales por pedido.
+- **T6 (`tipo_carga`):** no requerido por Logística (las medidas y peso vienen desde la API de Inventario).
+- **A1 (autenticación):** `Authorization: Bearer <VENTAS_API_KEY>`.
+- **A2 / A3 (polling y filtros):** pull bajo demanda y/o incremental por `pagado_en` (`desde`) con los filtros actuales (`estado`, `desde`, `hasta`, `limit`, `offset`, `productos`).

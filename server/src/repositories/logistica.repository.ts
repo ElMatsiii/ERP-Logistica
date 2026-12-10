@@ -93,6 +93,32 @@ export interface RecepcionData {
   detalles: RecepcionItemData[];
 }
 
+export interface CrearOtDesdePedidoVentasData {
+  ot_id: string;
+  id_pedido: number;
+  id_operador: number;
+  nombre_operador: string;
+  estado: EstadoOT;
+  fecha_creacion?: Date;
+  cliente_id: number;
+  cliente_nombre: string | null;
+  cliente_rut: string | null;
+  direccion: {
+    comuna_id: number;
+    calle: string;
+    numero: string;
+    depto: string | null;
+    referencia: string | null;
+  };
+  detalles: Array<{
+    id_producto: number;
+    sku: string;
+    nombre_producto: string;
+    cant_solicitada: number;
+    cant_recolectada: number;
+  }>;
+}
+
 /** Respaldo cuando la BD no responde: el empleado real #23 (LOG_DESPACHO), tal como aparece en rrhh.empleado */
 const EMPLEADOS_FALLBACK = [
   { id_empleado: 23, nombre: 'Maximo Sazo', cargo: 'Sin cargo vigente' },
@@ -1044,6 +1070,86 @@ export class LogisticaRepository {
         include: { detalles: true },
       });
     });
+  }
+
+  /**
+   * Busca si ya existe una OT para un id_pedido de Ventas (fuente de verdad de idempotencia).
+   */
+  async findOtPorPedidoId(
+    idPedido: number
+  ): Promise<{ id: string; id_pedido: number; estado: string } | null> {
+    return prisma.log_ot_picking.findFirst({
+      where: { id_pedido: idPedido },
+      select: { id: true, id_pedido: true, estado: true },
+    });
+  }
+
+  /**
+   * Crea de forma atómica e idempotente una dirección y una OT de picking desde un pedido pagado de Ventas.
+   * Nunca escribe fuera del esquema `logistica` ni usa respaldo en memoria si cae la BD.
+   */
+  async crearOtDesdePedidoVentas(
+    data: CrearOtDesdePedidoVentasData
+  ): Promise<{ creada: boolean; ot: { id: string; id_pedido: number; estado: string } }> {
+    try {
+      return await prisma.$transaction(async (tx: any) => {
+        const existente = await tx.log_ot_picking.findFirst({
+          where: { id_pedido: data.id_pedido },
+          select: { id: true, id_pedido: true, estado: true },
+        });
+        if (existente) {
+          return { creada: false, ot: existente };
+        }
+
+        const direccion = await tx.log_direccion.create({
+          data: {
+            cliente_id: data.cliente_id,
+            cliente_nombre: data.cliente_nombre,
+            cliente_rut: data.cliente_rut,
+            comuna_id: data.direccion.comuna_id,
+            calle: data.direccion.calle,
+            numero: data.direccion.numero,
+            depto: data.direccion.depto,
+            referencia: data.direccion.referencia,
+            activa: true,
+          },
+        });
+
+        const ot = await tx.log_ot_picking.create({
+          data: {
+            id: data.ot_id,
+            id_pedido: data.id_pedido,
+            id_operador: data.id_operador,
+            nombre_operador: data.nombre_operador,
+            estado: data.estado,
+            fecha_creacion: data.fecha_creacion ?? new Date(),
+            cliente_id: data.cliente_id,
+            cliente_nombre: data.cliente_nombre,
+            cliente_rut: data.cliente_rut,
+            direccion_id: direccion.id,
+            detalles: {
+              create: data.detalles.map((d) => ({
+                id_producto: d.id_producto,
+                sku: d.sku,
+                nombre_producto: d.nombre_producto,
+                cant_solicitada: d.cant_solicitada,
+                cant_recolectada: d.cant_recolectada,
+              })),
+            },
+          },
+          select: { id: true, id_pedido: true, estado: true },
+        });
+
+        return { creada: true, ot };
+      });
+    } catch (err: any) {
+      // Condición de carrera concurrente sobre el mismo ot_id (OT-V-<id_pedido>)
+      if (err?.code === 'P2002') {
+        const existente = await this.findOtPorPedidoId(data.id_pedido);
+        if (existente) return { creada: false, ot: existente };
+      }
+      throw err;
+    }
   }
 
   /**

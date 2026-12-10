@@ -1,7 +1,9 @@
 import { Request, Response } from 'express';
 import { LogisticaService, ValidationError } from '../services/logistica.service.js';
 import { obtenerClienteInventario } from '../integrations/inventario/index.js';
+import { obtenerClienteVentas } from '../integrations/ventas/index.js';
 import { OperadoresService } from '../services/operadores.service.js';
+import { SincronizacionVentasService } from '../services/sincronizacionVentas.service.js';
 import type { ResponsableEvento } from '../repositories/logistica.repository.js';
 
 /**
@@ -15,10 +17,16 @@ function responsableDe(req: Request): ResponsableEvento {
 export class LogisticaController {
   private service: LogisticaService;
   private operadores: OperadoresService;
+  private sincronizacionVentas: SincronizacionVentasService;
 
-  constructor(service?: LogisticaService, operadores?: OperadoresService) {
+  constructor(
+    service?: LogisticaService,
+    operadores?: OperadoresService,
+    sincronizacionVentas?: SincronizacionVentasService
+  ) {
     this.service = service || new LogisticaService();
     this.operadores = operadores || new OperadoresService();
+    this.sincronizacionVentas = sincronizacionVentas || new SincronizacionVentasService();
   }
 
   /** GET /operadores?disponibles=true: operadores de OT según RRHH (rol de despacho o coordinación). */
@@ -255,5 +263,47 @@ export class LogisticaController {
   getEstadoInventario = async (_req: Request, res: Response) => {
     const estado = await obtenerClienteInventario().verificarConexion();
     res.status(estado.ok ? 200 : 503).json(estado);
+  };
+
+  /** Modo del cliente de Ventas (real o simulado) y si responde. 503 si no responde. */
+  getEstadoVentas = async (_req: Request, res: Response) => {
+    const estado = await obtenerClienteVentas().verificarConexion();
+    res.status(estado.ok ? 200 : 503).json(estado);
+  };
+
+  /**
+   * Pull idempotente de pedidos pagados desde la API de Ventas hacia OTs en log_ot_picking.
+   * Restringido a usuarios con permiso EMITIR_GUIA (LOG_DESPACHO / LOG_COORDINADOR).
+   */
+  sincronizarPedidosVentas = async (req: Request, res: Response) => {
+    try {
+      const resultado = await this.sincronizacionVentas.sincronizarPedidosPagados({
+        desde: typeof req.body?.desde === 'string' ? req.body.desde : undefined,
+        hasta: typeof req.body?.hasta === 'string' ? req.body.hasta : undefined,
+        id_operador:
+          req.body?.id_operador !== undefined && req.body?.id_operador !== null
+            ? Number(req.body.id_operador)
+            : undefined,
+        estado_inicial: req.body?.estado_inicial,
+        usuario_sesion_id_empleado: req.usuario?.id_empleado,
+      });
+
+      const nuevas = resultado.creadas.length;
+      const omitidas = resultado.omitidos_existentes.length;
+      const mensaje =
+        nuevas > 0
+          ? `Se importaron ${nuevas} órdenes de trabajo desde Ventas (${omitidas} ya existían).`
+          : resultado.consultados === 0
+          ? 'No se encontraron pedidos pagados nuevos en Ventas.'
+          : `Sin órdenes nuevas: los ${omitidas} pedidos pagados consultados ya tenían OT registrada.`;
+
+      res.json({ mensaje, ...resultado });
+    } catch (error: any) {
+      if (error instanceof ValidationError) {
+        return res.status(error.statusCode).json({ error: error.message });
+      }
+      console.error('Error al sincronizar pedidos desde Ventas:', error);
+      res.status(500).json({ error: 'Error al sincronizar pedidos desde Ventas', detalle: error.message });
+    }
   };
 }
