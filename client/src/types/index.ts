@@ -174,6 +174,10 @@ export interface CotizacionResponse {
   transportista_nombre?: string;
 }
 
+/**
+ * Línea de una OC, desde compras.v_oc_recepcion_detalle (una por producto). El saldo suma todas
+ * las recepciones de la OC: apta = recibida − dañada; pendiente = max(esperada − apta, 0).
+ */
 export interface DetalleOrdenCompra {
   id: number;
   id_oc: number;
@@ -181,17 +185,34 @@ export interface DetalleOrdenCompra {
   /** Desde el maestro de Inventario; null si Inventario no tiene el producto */
   sku?: string | null;
   nombre_producto?: string;
+  /** Unidades pedidas en la OC */
   cantidad_esperada: number;
+  /** Σ recibidas en todas las recepciones de la OC */
+  cantidad_recibida: number;
+  /** Σ dañadas en todas las recepciones de la OC */
+  cantidad_danada: number;
+  /** recibida − dañada: lo que ya entró a Inventario */
+  cantidad_apta: number;
+  /** Lo que falta recibir: tope de la próxima recepción */
+  cantidad_pendiente: number;
   peso_unitario_kg?: number | null;
 }
 
+/** OC que admite recepción (EMITIDA o CON_PROBLEMAS), desde compras.v_oc_recepcion */
 export interface OrdenCompra {
   id_oc: number;
+  /** OC-AAAA-NNNNN: el número que trae la guía del proveedor */
+  folio: string;
   id_proveedor?: number;
   proveedor: string;
+  /** RUT del proveedor (76123456-0) */
+  rut_nit: string | null;
   estado: string;
   fecha_emision?: string;
-  fecha_entrega_esperada?: string;
+  /** Día comprometido por el proveedor (YYYY-MM-DD, sin hora); null si la OC no lo indica */
+  fecha_entrega_esperada: string | null;
+  /** Día (hora de Chile, YYYY-MM-DD) de la última recepción; null si todavía no hay ninguna */
+  fecha_ultima_recepcion: string | null;
   detalles: DetalleOrdenCompra[];
 }
 

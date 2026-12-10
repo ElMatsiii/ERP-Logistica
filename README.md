@@ -112,6 +112,10 @@ npm run db:generate
 Después del 005, `npm run db:generate` actualiza el cliente Prisma (el modelo ya incluye `id_empleado_responsable`).
 
 > ⚠️ `db:setup` y `db:seed` **borran** los datos de las tablas de logística antes de cargar los de prueba. No usarlos contra la base compartida. Antes de migrar Neon, respaldar el esquema: `pg_dump -n logistica`.
+>
+> Como protección, el seed se detiene si `DATABASE_URL` no apunta a una base local (host `localhost`, `127.0.0.1` o `postgres`, el servicio del `docker-compose.yml`). Para ejecutarlo igual contra otra base hay que pasar `SEED_PERMITIR_REMOTO=1` (por ejemplo, `SEED_PERMITIR_REMOTO=1 npm run db:seed`). Ojo: en `db:setup` la protección actúa en el último paso, así que `db:ddl` ya se habrá ejecutado contra esa base.
+>
+> El seed no borra ni crea recepciones (`log_recepcion`, `log_recepcion_detalle`): Compras las lee para cambiar el estado de sus OC, así que solo deben crearse desde la aplicación.
 
 ### 3. Ejecutar la Aplicación en Modo Desarrollo
 Ejecuta simultáneamente el Backend (Express en `:3001`) y el Frontend (Vite en `:5173`):

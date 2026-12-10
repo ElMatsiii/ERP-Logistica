@@ -22,7 +22,9 @@ DECLARE
   v_id INTEGER;
   v_nombre TEXT;
 BEGIN
-  -- La FK hacia test_log_rrhh_empleado (de 002) se quita siempre: esa tabla ya no se usa
+  -- La FK hacia test_log_rrhh_empleado (de 002) se quita siempre: Logística ya no la usa para
+  -- operadores ni receptores. La tabla no se borra: Compras todavía lee de ella sus empleados
+  -- (acuerdo L11 de docs/integracion-compras.md)
   ALTER TABLE logistica.log_ot_picking DROP CONSTRAINT IF EXISTS log_ot_picking_id_operador_fkey;
   ALTER TABLE logistica.log_recepcion DROP CONSTRAINT IF EXISTS log_recepcion_id_empleado_receptor_fkey;
 

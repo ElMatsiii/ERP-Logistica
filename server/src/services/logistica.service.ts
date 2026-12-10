@@ -4,7 +4,7 @@ import {
   EmisionGuiaData,
   RecepcionData,
   ResponsableEvento,
-  ESTADOS_OC_RECEPCIONABLES,
+  esErrorDeConexion,
 } from '../repositories/logistica.repository.js';
 import {
   cubicarBultos,
@@ -13,6 +13,7 @@ import {
   generarIdGuia,
   validarDimensionesBulto,
   evaluarRecepcionOc,
+  validarRecepcionContraPendiente,
   BultoInput,
   LineaRecepcionInput,
 } from '../domain/cubicacion.js';
@@ -34,6 +35,12 @@ export const ESTADO_PENDIENTE_STOCK = 'Pendiente de stock';
 export const ESTADO_ERROR_STOCK = 'Error de stock';
 export const ESTADO_PREPARADO = 'Preparado';
 const ESTADOS_STOCK = [ESTADO_PENDIENTE_STOCK, ESTADO_ERROR_STOCK];
+
+/**
+ * Las vistas de Compras solo muestran OC EMITIDA o CON_PROBLEMAS: una OC que no aparece puede
+ * no existir o estar en otro estado (COMPLETADA, CANCELADA, BORRADOR). Respuesta 404.
+ */
+const mensajeOcNoRecepcionable = (idOc: number) => `La OC #${idOc} no existe o no admite recepciones.`;
 
 /** Resultado de pedirle a Inventario que confirme el egreso de una guía */
 export interface ConfirmacionStock {
@@ -788,12 +795,13 @@ export class LogisticaService {
   }
 
   /**
-   * Obtiene el detalle de una orden de compra por su ID.
+   * Obtiene el detalle de una orden de compra por su ID. Solo la encuentra si admite recepciones
+   * (EMITIDA o CON_PROBLEMAS): las vistas de Compras no muestran las demás.
    */
   async getCompraById(id: number) {
     const oc = await this.repository.getCompraById(id);
     if (!oc) {
-      throw new ValidationError(`La orden de compra ${id} no existe`, 404);
+      throw new ValidationError(mensajeOcNoRecepcionable(id), 404);
     }
     const [completa] = await this.completarOrdenesCompra([oc]);
     return completa;
@@ -801,8 +809,10 @@ export class LogisticaService {
 
   /**
    * Registra la recepción física en muelle de una Orden de Compra (HU-06).
-   * Aplica la 6ta validación de negocio:
-   * cantidad_danada <= cantidad_recibida <= cantidad_esperada.
+   * Aplica la 6ta validación de negocio contra lo pendiente de la OC (L3 de
+   * docs/integracion-compras.md): cantidad_danada <= cantidad_recibida <= cantidad_pendiente.
+   * La cantidad_esperada que manda el cliente se ignora: se usa la cantidad_pendiente de
+   * compras.v_oc_recepcion_detalle, y es lo que queda como esperado en el acta de esta entrega.
    * Exige receptor real, guía del proveedor y bodega por línea con unidades aptas.
    * Inventario registra primero el ingreso (POST /movimientos/recepcion); si falla no se guarda
    * nada. Luego se guarda el acta en Logística.
@@ -830,26 +840,30 @@ export class LogisticaService {
       throw new ValidationError('El N° de guía del proveedor no puede superar 50 caracteres.', 400);
     }
 
-    // Verificar que la OC exista; el proveedor se toma de la OC
-    const oc = await this.repository.getCompraById(input.id_oc);
+    // Verificar que la OC exista; el proveedor se toma de la OC. Sin respaldo en memoria:
+    // una OC de ejemplo no puede validar una recepción que llega hasta Inventario.
+    let oc;
+    try {
+      oc = await this.repository.getCompraById(input.id_oc, { respaldoEnMemoria: false });
+    } catch (err) {
+      if (!esErrorDeConexion(err)) throw err;
+      throw new ValidationError(
+        `No se pudo leer la orden de compra #${input.id_oc}: la base de datos no responde. ` +
+          'No se registró nada; intente más tarde.',
+        503
+      );
+    }
+    // La vista de Compras solo muestra OC EMITIDA o CON_PROBLEMAS: si no está, no existe o no admite
+    // recepciones (la misma regla que aplica Inventario).
     if (!oc) {
-      throw new ValidationError(`La orden de compra #${input.id_oc} no existe.`, 404);
+      throw new ValidationError(mensajeOcNoRecepcionable(input.id_oc), 404);
     }
     const idProveedor = Number((oc as { id_proveedor?: number }).id_proveedor);
     if (!Number.isInteger(idProveedor) || idProveedor <= 0) {
       throw new ValidationError(`La orden de compra #${input.id_oc} no tiene un proveedor asociado.`, 422);
     }
-    // Mismas reglas que aplica Inventario: así el usuario ve el motivo antes de llamar a su API
-    const estadoOc = String((oc as { estado?: string }).estado ?? '');
-    if (!(ESTADOS_OC_RECEPCIONABLES as readonly string[]).includes(estadoOc)) {
-      throw new ValidationError(
-        `La orden de compra #${input.id_oc} está ${estadoOc || 'sin estado'} en Compras y no admite recepciones (solo ${ESTADOS_OC_RECEPCIONABLES.join(' o ')}).`,
-        409
-      );
-    }
-    const productosOc = new Set(
-      ((oc as { detalles?: Array<{ id_producto: number }> }).detalles ?? []).map((d) => Number(d.id_producto))
-    );
+    const detallesOc = (oc as { detalles?: Array<{ id_producto: number; cantidad_pendiente?: number }> }).detalles ?? [];
+    const productosOc = new Set(detallesOc.map((d) => Number(d.id_producto)));
     const fueraDeOc = input.lineas.find((l) => !productosOc.has(Number(l.id_producto)));
     if (fueraDeOc) {
       throw new ValidationError(
@@ -861,16 +875,29 @@ export class LogisticaService {
     // Misma regla que el selector (GET /receptores): activo y con LOG_RECEPCION o LOG_COORDINADOR
     await this.operadores.validarReceptor(idReceptor);
 
-    // Validación 6: Evaluar cantidades con la lógica pura de dominio
+    // Validación 6: cantidades contra lo pendiente de la OC, que calcula Compras en la vista
+    // (pendiente = pedida − Σ(recibida − dañada) de todas las recepciones, mínimo 0).
+    //
+    // Dos recepciones simultáneas de la misma OC podrían ver el mismo pendiente y, entre ambas,
+    // superar lo pedido. No se toma pg_advisory_xact_lock(id_oc): Inventario se llama antes de la
+    // transacción que guarda el acta, así que el bloqueo no cubriría todo el proceso. El informe
+    // acepta ese riesgo para el MVP: si pasa, Compras deja la OC en CON_PROBLEMAS ("llegó de más").
+    const saldoPorProducto = new Map<number, number>();
+    for (const d of detallesOc) {
+      const id = Number(d.id_producto);
+      saldoPorProducto.set(id, (saldoPorProducto.get(id) ?? 0) + Number(d.cantidad_pendiente));
+    }
+    let lineas: LineaRecepcionRequest[];
     let resultadoDominio;
     try {
-      resultadoDominio = evaluarRecepcionOc(input.lineas);
+      lineas = validarRecepcionContraPendiente(input.lineas, saldoPorProducto);
+      resultadoDominio = evaluarRecepcionOc(lineas);
     } catch (err: any) {
       throw new ValidationError(err.message || 'Error en las cantidades de recepción.', 422);
     }
 
     // Cada línea con unidades aptas necesita la bodega de Inventario donde entra
-    for (const l of input.lineas) {
+    for (const l of lineas) {
       const aptas = l.cantidad_recibida - l.cantidad_danada;
       const bodega = Number(l.id_bodega);
       if (aptas > 0 && (!Number.isInteger(bodega) || bodega <= 0)) {
@@ -887,7 +914,7 @@ export class LogisticaService {
 
     // 1. Inventario registra el ingreso de las unidades aptas. Si falla, no se guarda nada
     //    y la misma recepción se puede volver a confirmar (Inventario es idempotente por OC + guía).
-    const ingreso = await this.registrarIngresoInventario(input, idProveedor, nroGuia, idReceptor);
+    const ingreso = await this.registrarIngresoInventario({ ...input, lineas }, idProveedor, nroGuia, idReceptor);
 
     const observacionBase = input.observacion?.trim() || `Recepción en muelle ${resultadoDominio.estado_recepcion}`;
     const recepcionData: RecepcionData = {
@@ -899,7 +926,8 @@ export class LogisticaService {
       observacion: ingreso.registrado
         ? `${observacionBase} (ingreso en Inventario: movimiento #${ingreso.id_movimiento_ingreso})`
         : observacionBase,
-      detalles: input.lineas.map((l) => ({
+      // cantidad_esperada = pendiente al momento de recibir: el acta muestra lo esperado en esta entrega
+      detalles: lineas.map((l) => ({
         id_producto: l.id_producto,
         id_bodega: Number(l.id_bodega) > 0 ? Number(l.id_bodega) : null,
         cantidad_esperada: l.cantidad_esperada,
@@ -920,11 +948,20 @@ export class LogisticaService {
           409
         );
       }
-      if (!ingreso.registrado) throw err;
+      // Base caída: problema de disponibilidad (503), el cliente puede reintentar.
+      // Otro error al guardar: error interno (500).
+      const sinBase = esErrorDeConexion(err);
+      if (!ingreso.registrado) {
+        if (!sinBase) throw err;
+        throw new ValidationError(
+          'No se pudo guardar el acta: la base de datos no responde. Vuelva a confirmar la misma recepción más tarde.',
+          503
+        );
+      }
       throw new ValidationError(
         `Inventario registró el ingreso (movimiento #${ingreso.id_movimiento_ingreso}), pero no se pudo guardar el acta: ${err?.message || err}. ` +
           'Vuelva a confirmar la misma recepción: Inventario no duplica el ingreso.',
-        500
+        sinBase ? 503 : 500
       );
     }
 

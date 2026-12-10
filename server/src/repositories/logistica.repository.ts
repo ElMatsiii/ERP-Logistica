@@ -54,9 +54,10 @@ export interface EmisionGuiaData {
 
 /**
  * true si Prisma no pudo llegar a la base (servidor caído, URL mala). Solo en ese caso
- * se usan los datos en memoria; cualquier otro error (FK, UNIQUE, datos) se propaga.
+ * las lecturas usan los datos en memoria; cualquier otro error (FK, UNIQUE, datos) se propaga.
+ * Las escrituras nunca usan memoria: el servicio usa esta función para responder 503.
  */
-function esErrorDeConexion(err: unknown): boolean {
+export function esErrorDeConexion(err: unknown): boolean {
   if (err instanceof Prisma.PrismaClientInitializationError) return true;
   const code = (err as { code?: string } | null)?.code;
   return typeof code === 'string' && ['P1000', 'P1001', 'P1002', 'P1003', 'P1017'].includes(code);
@@ -97,55 +98,90 @@ const EMPLEADOS_FALLBACK = [
 ];
 
 /**
- * Estados de compras.compras_oc en que la OC admite recepciones. Es la misma regla que
- * aplica Inventario en POST /movimientos/recepcion: otra OC responde 409.
+ * Estados de OC que admiten recepciones. Son los únicos que muestran las vistas de Compras
+ * (compras.v_oc_recepcion*), y la misma regla que aplica Inventario en POST /movimientos/recepcion.
  */
 export const ESTADOS_OC_RECEPCIONABLES = ['EMITIDA', 'CON_PROBLEMAS'] as const;
+
+/**
+ * Línea de una OC: una por producto (si Compras lo repite, se suman). El saldo lo calcula Compras
+ * sumando todas las recepciones de la OC: apta = recibida − dañada; pendiente = max(esperada − apta, 0).
+ */
+export interface LineaOrdenCompraCompras {
+  id: number;
+  id_oc: number;
+  id_producto: number;
+  /** Unidades pedidas */
+  cantidad_esperada: number;
+  /** Σ recibidas en todas las recepciones de la OC */
+  cantidad_recibida: number;
+  /** Σ dañadas en todas las recepciones de la OC */
+  cantidad_danada: number;
+  /** recibida − dañada: lo que ya entró a Inventario */
+  cantidad_apta: number;
+  /** Lo que falta recibir: tope de cantidad_recibida en la próxima recepción */
+  cantidad_pendiente: number;
+}
 
 /** OC de Compras con sus líneas, en la forma que usan el servicio y el cliente */
 export interface OrdenCompraCompras {
   id_oc: number;
+  /** OC-AAAA-NNNNN: el número que trae la guía del proveedor */
+  folio: string;
   id_proveedor: number;
   proveedor: string | null;
+  /** RUT del proveedor (76123456-0) */
+  rut_nit: string | null;
   estado: string;
   fecha_emision: Date | null;
-  fecha_entrega_esperada: Date | null;
-  detalles: Array<{ id: number; id_oc: number; id_producto: number; cantidad_esperada: number }>;
+  /** Día comprometido por el proveedor (YYYY-MM-DD, sin hora); null si la OC no lo indica */
+  fecha_entrega_esperada: string | null;
+  /** Día (hora de Chile, YYYY-MM-DD) de la última recepción; null si todavía no hay ninguna */
+  fecha_ultima_recepcion: string | null;
+  detalles: LineaOrdenCompraCompras[];
 }
 
 /*
- * Maestros de otros módulos: rrhh.empleado (RRHH) y compras.compras_oc (Compras).
+ * Maestros de otros módulos: rrhh.empleado (RRHH) y las vistas de Compras.
  * Logística solo los lee: siempre SELECT con Prisma.sql y valores como parámetros.
  * rrhh.* se lee únicamente a través del adaptador integrations/rrhh (ver this.rrhh).
  * Nunca se escribe en esos esquemas (el estado de la OC lo mantiene Compras).
  */
 
-/** OC con proveedor y líneas; una línea por producto (si Compras lo repite, se suman) */
+/**
+ * OC que admiten recepción, desde las vistas de Compras (docs/integracion-compras.md §4):
+ * compras.v_oc_recepcion (una fila por OC, solo EMITIDA o CON_PROBLEMAS) y
+ * compras.v_oc_recepcion_detalle (una fila por producto, con su saldo).
+ * fecha_entrega_esperada y fecha_ultima_recepcion son date: se leen como texto (YYYY-MM-DD) para
+ * que el día no se corra al pasar por UTC ni por la zona horaria del navegador.
+ */
 const SQL_OC_COMPRAS = Prisma.sql`
   SELECT oc.id_oc,
+         oc.folio,
          oc.id_proveedor,
-         pr.razon_social::text AS proveedor,
+         oc.proveedor,
+         oc.rut_nit,
          oc.estado::text AS estado,
          oc.fecha_emision,
-         oc.fecha_entrega_esperada::timestamp AS fecha_entrega_esperada,
+         oc.fecha_entrega_esperada::text AS fecha_entrega_esperada,
+         oc.fecha_ultima_recepcion::text AS fecha_ultima_recepcion,
          COALESCE(det.detalles, '[]'::json) AS detalles
-  FROM compras.compras_oc oc
-  LEFT JOIN compras.compras_proveedor pr ON pr.id_proveedor = oc.id_proveedor
+  FROM compras.v_oc_recepcion oc
   LEFT JOIN LATERAL (
     SELECT json_agg(
              json_build_object(
-               'id', l.id_detalle,
-               'id_oc', oc.id_oc,
-               'id_producto', l.id_producto,
-               'cantidad_esperada', l.cantidad
-             ) ORDER BY l.id_producto
+               'id', d.id,
+               'id_oc', d.id_oc,
+               'id_producto', d.id_producto,
+               'cantidad_esperada', d.cantidad_esperada,
+               'cantidad_recibida', d.cantidad_recibida,
+               'cantidad_danada', d.cantidad_danada,
+               'cantidad_apta', d.cantidad_apta,
+               'cantidad_pendiente', d.cantidad_pendiente
+             ) ORDER BY d.id_producto
            ) AS detalles
-    FROM (
-      SELECT min(d.id_detalle) AS id_detalle, d.id_producto, sum(d.cantidad)::int AS cantidad
-      FROM compras.compras_detalle d
-      WHERE d.id_oc = oc.id_oc AND d.id_producto IS NOT NULL
-      GROUP BY d.id_producto
-    ) l
+    FROM compras.v_oc_recepcion_detalle d
+    WHERE d.id_oc = oc.id_oc
   ) det ON true`;
 
 /**
@@ -171,6 +207,7 @@ export class LogisticaRepository {
   private fallbackGuias = [...mockGuias];
   private fallbackIncidencias: Array<{ id: number; guia_id: string; tipo: string; fecha_registro: Date; descripcion: string; evento_tracking_id: number; id_caso_postventa: number | null; resuelta: boolean }> = [];
   private fallbackCompras = [...mockComprasOc];
+  /** Solo para lecturas sin base (historial, guía repetida): las actas nunca se guardan en memoria */
   private fallbackRecepciones = [...mockRecepciones];
 
   // Caches en memoria para acelerar cotizaciones y navegación
@@ -832,16 +869,22 @@ export class LogisticaRepository {
   }
 
   /**
-   * Una OC de Compras por su ID, en cualquier estado (null si no existe).
+   * Una OC de Compras por su ID, solo si admite recepciones: la vista no muestra las OC
+   * en otros estados (COMPLETADA, CANCELADA, BORRADOR), así que para ellas responde null.
+   * Sin base responde con las OC de ejemplo en memoria, salvo con `respaldoEnMemoria: false`:
+   * así la lee la recepción en muelle, que no puede validar contra una OC de ejemplo.
    */
-  async getCompraById(id_oc: number): Promise<OrdenCompraCompras | null> {
+  async getCompraById(
+    id_oc: number,
+    { respaldoEnMemoria = true }: { respaldoEnMemoria?: boolean } = {}
+  ): Promise<OrdenCompraCompras | null> {
     try {
       const filas = await prisma.$queryRaw<OrdenCompraCompras[]>(Prisma.sql`
         ${SQL_OC_COMPRAS}
         WHERE oc.id_oc = ${id_oc}`);
       return filas[0] ?? null;
     } catch (err) {
-      if (!esErrorDeConexion(err)) throw err;
+      if (!respaldoEnMemoria || !esErrorDeConexion(err)) throw err;
       return this.fallbackCompras.find((c) => c.id_oc === id_oc) || null;
     }
   }
@@ -893,67 +936,43 @@ export class LogisticaRepository {
    * El estado de la OC no se toca: compras.compras_oc es de Compras.
    */
   async registrarRecepcionTransaccional(data: RecepcionData) {
-    try {
-      return await prisma.$transaction(async (tx: any) => {
-        // 1. Crear acta de recepción
-        const recepcionCreada = await tx.log_recepcion.create({
+    // Sin respaldo en memoria: si la base no responde el error se propaga y el servicio pide
+    // reintentar (Inventario ya registró el ingreso y no lo duplica). Un acta en memoria
+    // no la vería Compras y se perdería al reiniciar el servidor.
+    return prisma.$transaction(async (tx: any) => {
+      // 1. Crear acta de recepción
+      const recepcionCreada = await tx.log_recepcion.create({
+        data: {
+          id_oc: data.id_oc,
+          id_proveedor: data.id_proveedor,
+          nro_guia_proveedor: data.nro_guia_proveedor,
+          id_empleado_receptor: data.id_empleado_receptor,
+          estado: data.estado,
+          observacion: data.observacion || 'Recepción en muelle conforme',
+        },
+      });
+
+      // 2. Crear líneas de recepción
+      for (const det of data.detalles) {
+        await tx.log_recepcion_detalle.create({
           data: {
-            id_oc: data.id_oc,
-            id_proveedor: data.id_proveedor,
-            nro_guia_proveedor: data.nro_guia_proveedor,
-            id_empleado_receptor: data.id_empleado_receptor,
-            estado: data.estado,
-            observacion: data.observacion || 'Recepción en muelle conforme',
+            recepcion_id: recepcionCreada.id,
+            id_producto: det.id_producto,
+            id_bodega: det.id_bodega,
+            cantidad_esperada: det.cantidad_esperada,
+            cantidad_recibida: det.cantidad_recibida,
+            cantidad_danada: det.cantidad_danada,
+            motivo_dano: det.motivo_dano || null,
           },
         });
+      }
 
-        // 2. Crear líneas de recepción
-        for (const det of data.detalles) {
-          await tx.log_recepcion_detalle.create({
-            data: {
-              recepcion_id: recepcionCreada.id,
-              id_producto: det.id_producto,
-              id_bodega: det.id_bodega,
-              cantidad_esperada: det.cantidad_esperada,
-              cantidad_recibida: det.cantidad_recibida,
-              cantidad_danada: det.cantidad_danada,
-              motivo_dano: det.motivo_dano || null,
-            },
-          });
-        }
-
-        // Retornar la recepción con sus líneas
-        return tx.log_recepcion.findUnique({
-          where: { id: recepcionCreada.id },
-          include: { detalles: true },
-        });
+      // Retornar la recepción con sus líneas
+      return tx.log_recepcion.findUnique({
+        where: { id: recepcionCreada.id },
+        include: { detalles: true },
       });
-    } catch (err) {
-      // Solo sin base de datos se trabaja en memoria; un error de datos (FK, UNIQUE) se propaga.
-      if (!esErrorDeConexion(err)) throw err;
-
-      // Fallback en memoria si la BD no está disponible
-      const nuevaRecepcion = {
-        id: this.fallbackRecepciones.length + 1,
-        id_oc: data.id_oc,
-        id_proveedor: data.id_proveedor,
-        nro_guia_proveedor: data.nro_guia_proveedor,
-        id_empleado_receptor: data.id_empleado_receptor,
-        nombre_empleado: EMPLEADOS_FALLBACK.find((e) => e.id_empleado === data.id_empleado_receptor)?.nombre,
-        fecha_recepcion: new Date().toISOString(),
-        estado: data.estado,
-        observacion: data.observacion || 'Recepción en muelle registrada en fallback',
-        detalles: data.detalles.map((d, idx) => ({
-          id: Date.now() + idx,
-          recepcion_id: this.fallbackRecepciones.length + 1,
-          ...d,
-        })),
-      };
-
-      this.fallbackRecepciones.unshift(nuevaRecepcion);
-
-      return nuevaRecepcion;
-    }
+    });
   }
 
   /**
@@ -969,6 +988,7 @@ export class LogisticaRepository {
         orderBy: { fecha_recepcion: 'desc' },
       });
     } catch (err) {
+      if (!esErrorDeConexion(err)) throw err;
       return this.fallbackRecepciones;
     }
     const nombres = await this.getNombresMaestros(
