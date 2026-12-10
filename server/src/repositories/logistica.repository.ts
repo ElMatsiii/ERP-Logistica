@@ -1027,4 +1027,81 @@ export class LogisticaRepository {
     }
     return { empleados, proveedores };
   }
+
+  /**
+   * Obtiene los conjuntos de datos del esquema `logistica` requeridos para calcular
+   * KPIs operativos y gerenciales (despachos, picking y recepción en muelle).
+   */
+  async getDatosParaKpis(): Promise<{
+    fuente: 'postgresql' | 'fallback';
+    guias: any[];
+    ots: any[];
+    recepciones: any[];
+  }> {
+    try {
+      const [guias, ots, recepciones] = await Promise.all([
+        prisma.log_guia_despacho.findMany({
+          include: {
+            transportista: { select: { id: true, nombre: true } },
+            servicio: { select: { id: true, nombre: true, dias_transito_comprometidos: true } },
+            direccion: {
+              select: {
+                comuna: {
+                  select: {
+                    id: true,
+                    nombre: true,
+                    region: { select: { id: true, nombre: true } },
+                  },
+                },
+              },
+            },
+            ot: { select: { id: true, fecha_creacion: true } },
+            eventos: {
+              select: { estado: true, fecha_hora: true },
+              orderBy: { fecha_hora: 'asc' },
+            },
+            incidencias: {
+              select: { id: true, id_caso_postventa: true, resuelta: true },
+            },
+          },
+          orderBy: { fecha_emision: 'desc' },
+        }),
+        prisma.log_ot_picking.findMany({
+          select: {
+            id: true,
+            estado: true,
+            fecha_creacion: true,
+            detalles: {
+              select: { cant_solicitada: true, cant_recolectada: true },
+            },
+          },
+        }),
+        prisma.log_recepcion.findMany({
+          select: {
+            id: true,
+            fecha_recepcion: true,
+            estado: true,
+            detalles: {
+              select: {
+                cantidad_esperada: true,
+                cantidad_recibida: true,
+                cantidad_danada: true,
+                motivo_dano: true,
+              },
+            },
+          },
+        }),
+      ]);
+
+      return { fuente: 'postgresql', guias, ots, recepciones };
+    } catch (err) {
+      if (!esErrorDeConexion(err)) throw err;
+      return {
+        fuente: 'fallback',
+        guias: this.fallbackGuias,
+        ots: this.fallbackOts,
+        recepciones: this.fallbackRecepciones,
+      };
+    }
+  }
 }

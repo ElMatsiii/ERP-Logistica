@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Report",
+    "displayName": "LesGo_Logistica_KPIs"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "98bc8aa5-7b52-4a8d-a5c9-e31be6972c77"
+  }
+}

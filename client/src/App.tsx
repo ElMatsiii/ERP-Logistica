@@ -3,14 +3,15 @@ import { Navbar, NavTabs } from './components/Navbar';
 import { EmisionGuia } from './components/EmisionGuia';
 import { ConsolaTracking } from './components/ConsolaTracking';
 import { RecepcionMuelle } from './components/RecepcionMuelle';
+import { AnaliticaKpis } from './components/AnaliticaKpis';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { GuiaDespacho } from './types';
-import { ShieldAlert, ArrowRight, Lock } from 'lucide-react';
+import { GuiaDespacho, PestanaLogistica } from './types';
+import { ShieldAlert, ArrowRight } from 'lucide-react';
 
 function AppContent() {
   const { user, canAccessTab } = useAuth();
   // Arranca en la primera pestaña permitida del usuario (no en 'emision' por defecto)
-  const [activeTab, setActiveTab] = useState<'emision' | 'tracking' | 'recepcion'>(
+  const [activeTab, setActiveTab] = useState<PestanaLogistica>(
     () => user.pestañas_permitidas[0] ?? 'emision'
   );
   const [trackingSearch, setTrackingSearch] = useState<string>('');
@@ -60,6 +61,7 @@ function AppContent() {
                 {activeTab === 'emision' && 'Emisión de Guías'}
                 {activeTab === 'tracking' && 'Consola de Tracking'}
                 {activeTab === 'recepcion' && 'Recepción en Muelle'}
+                {activeTab === 'analitica' && 'Analítica y KPIs'}
               </span>.
             </p>
 
@@ -80,8 +82,10 @@ function AppContent() {
           />
         ) : activeTab === 'tracking' ? (
           <ConsolaTracking initialSearch={trackingSearch} />
-        ) : (
+        ) : activeTab === 'recepcion' ? (
           <RecepcionMuelle />
+        ) : (
+          <AnaliticaKpis />
         )}
       </main>
 
@@ -92,9 +96,6 @@ function AppContent() {
             <span className="font-bold text-[#e52521]">LesGo ERP</span>
             <span>-</span>
             <span>Módulo de Logística y Transporte (Grupo 6)</span>
-          </div>
-          <div className="text-slate-400">
-            Control de Acceso Basado en Roles (RBAC) · Sprint 3
           </div>
         </div>
       </footer>

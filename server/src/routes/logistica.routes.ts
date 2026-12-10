@@ -69,5 +69,8 @@ export function createLogisticaRouter(opciones: OpcionesLogisticaRouter): Router
   // 8. Estado de la integración con Inventario (modo real o simulado, y si responde)
   router.get('/integraciones/inventario', ctrl.getEstadoInventario);
 
+  // 9. Analítica y KPIs operativos / gerenciales (solo Coordinador General)
+  router.get('/kpis', requerirPermiso('VER_ANALITICA'), ctrl.getKpis);
+
   return router;
 }

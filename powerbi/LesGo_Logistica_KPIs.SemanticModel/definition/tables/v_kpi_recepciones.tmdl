@@ -1,0 +1,167 @@
+/// Calidad de entregas de proveedores en muelle (logistica.v_kpi_recepciones)
+table v_kpi_recepciones
+	lineageTag: 950955d1-8ce4-465c-a4ee-a2f4db58c7ac
+
+	column recepcion_id
+		dataType: int64
+		formatString: 0
+		lineageTag: c6261f0a-74f6-4f47-a19d-cb5ec4f59cc6
+		summarizeBy: none
+		sourceColumn: recepcion_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column id_oc
+		dataType: int64
+		formatString: 0
+		lineageTag: 6ae9c355-bc86-4556-a81b-98d7a161df4e
+		summarizeBy: none
+		sourceColumn: id_oc
+
+		annotation SummarizationSetBy = Automatic
+
+	column id_proveedor
+		dataType: int64
+		formatString: 0
+		lineageTag: 34cf89ac-aeed-4512-a00d-9f8828eb75ef
+		summarizeBy: none
+		sourceColumn: id_proveedor
+
+		annotation SummarizationSetBy = Automatic
+
+	column nro_guia_proveedor
+		dataType: string
+		lineageTag: 8e4199de-c8b1-4830-aa16-dd91fbab8862
+		summarizeBy: none
+		sourceColumn: nro_guia_proveedor
+
+		annotation SummarizationSetBy = Automatic
+
+	column id_empleado_receptor
+		dataType: int64
+		formatString: 0
+		lineageTag: 678b7fac-35fb-4dd0-a699-61922508778d
+		summarizeBy: none
+		sourceColumn: id_empleado_receptor
+
+		annotation SummarizationSetBy = Automatic
+
+	column fecha_recepcion
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: c7ce77ac-574a-4c71-a0f5-9e1f92150fc8
+		summarizeBy: none
+		sourceColumn: fecha_recepcion
+
+		annotation SummarizationSetBy = Automatic
+
+	column fecha_recepcion_dia
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: e00b4a87-c711-46f7-abdd-7ace235946ba
+		summarizeBy: none
+		sourceColumn: fecha_recepcion_dia
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column periodo_recepcion
+		dataType: string
+		lineageTag: 4fbf1b39-165c-400b-aeea-75c39d8e5ab6
+		summarizeBy: none
+		sourceColumn: periodo_recepcion
+
+		annotation SummarizationSetBy = Automatic
+
+	column estado_recepcion
+		dataType: string
+		lineageTag: 4f107575-8b80-47dd-ab32-139b1d57f0c1
+		summarizeBy: none
+		sourceColumn: estado_recepcion
+
+		annotation SummarizationSetBy = Automatic
+
+	column es_conforme
+		dataType: boolean
+		lineageTag: 3cd58a5b-870b-4b41-aece-572d9f24154c
+		summarizeBy: none
+		sourceColumn: es_conforme
+
+		annotation SummarizationSetBy = Automatic
+
+	column lineas_recibidas
+		dataType: int64
+		formatString: 0
+		lineageTag: 269f5656-4a52-49b1-a37d-a86f9c986898
+		summarizeBy: sum
+		sourceColumn: lineas_recibidas
+
+		annotation SummarizationSetBy = Automatic
+
+	column unidades_esperadas
+		dataType: int64
+		formatString: 0
+		lineageTag: 5d3f2caf-f308-4c21-a15e-6c2feac3eca7
+		summarizeBy: sum
+		sourceColumn: unidades_esperadas
+
+		annotation SummarizationSetBy = Automatic
+
+	column unidades_recibidas
+		dataType: int64
+		formatString: 0
+		lineageTag: f0643500-ef52-4e95-abe0-d6e149c771de
+		summarizeBy: sum
+		sourceColumn: unidades_recibidas
+
+		annotation SummarizationSetBy = Automatic
+
+	column unidades_danadas
+		dataType: int64
+		formatString: 0
+		lineageTag: 3bfeb953-cb42-4779-abd6-9fb40e36c893
+		summarizeBy: sum
+		sourceColumn: unidades_danadas
+
+		annotation SummarizationSetBy = Automatic
+
+	column unidades_aptas
+		dataType: int64
+		formatString: 0
+		lineageTag: 0e94e668-8efc-4381-acdd-ac05dd7881b8
+		summarizeBy: sum
+		sourceColumn: unidades_aptas
+
+		annotation SummarizationSetBy = Automatic
+
+	column tasa_dano_pct
+		dataType: double
+		formatString: 0.00
+		lineageTag: 28f5fc69-f9fa-4c2d-a665-da22780807ec
+		summarizeBy: average
+		sourceColumn: tasa_dano_pct
+
+		annotation SummarizationSetBy = Automatic
+
+	column cumplimiento_recepcion_pct
+		dataType: double
+		formatString: 0.00
+		lineageTag: f01dc228-10b0-4bd8-a647-7cfca72a109d
+		summarizeBy: average
+		sourceColumn: cumplimiento_recepcion_pct
+
+		annotation SummarizationSetBy = Automatic
+
+	partition v_kpi_recepciones = m
+		mode: import
+		source =
+				let
+				    Origen = PostgreSQL.Database("ep-royal-glade-ac55fitc-pooler.sa-east-1.aws.neon.tech", "si2_22026"),
+				    Vista = Origen{[Schema="logistica",Item="v_kpi_recepciones"]}[Data],
+				    Tipos = Table.TransformColumnTypes(Vista, {{"recepcion_id", Int64.Type}, {"id_oc", Int64.Type}, {"id_proveedor", Int64.Type}, {"nro_guia_proveedor", type text}, {"id_empleado_receptor", Int64.Type}, {"fecha_recepcion", type datetime}, {"fecha_recepcion_dia", type date}, {"periodo_recepcion", type text}, {"estado_recepcion", type text}, {"es_conforme", type logical}, {"lineas_recibidas", Int64.Type}, {"unidades_esperadas", Int64.Type}, {"unidades_recibidas", Int64.Type}, {"unidades_danadas", Int64.Type}, {"unidades_aptas", Int64.Type}, {"tasa_dano_pct", type number}, {"cumplimiento_recepcion_pct", type number}})
+				in
+				    Tipos
+
+	annotation PBI_ResultType = Table
+

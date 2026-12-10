@@ -1,0 +1,158 @@
+/// Detalle de actas de recepcion para Pareto de motivos de dano (logistica.v_kpi_recepciones_detalle)
+table v_kpi_recepciones_detalle
+	lineageTag: 1db337aa-bf26-4781-a701-2d6b6142d3a4
+
+	column detalle_id
+		dataType: int64
+		formatString: 0
+		lineageTag: 7395cf47-abe2-432f-a2bf-daf401b38161
+		summarizeBy: none
+		sourceColumn: detalle_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column recepcion_id
+		dataType: int64
+		formatString: 0
+		lineageTag: 34f5f085-2a6f-4a69-ad5f-8b7bd773b15f
+		summarizeBy: none
+		sourceColumn: recepcion_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column id_oc
+		dataType: int64
+		formatString: 0
+		lineageTag: 736b62c8-6270-4f6b-ae9f-a262c3a6f920
+		summarizeBy: none
+		sourceColumn: id_oc
+
+		annotation SummarizationSetBy = Automatic
+
+	column id_proveedor
+		dataType: int64
+		formatString: 0
+		lineageTag: f694209d-47b8-488e-af38-80c50ea186f7
+		summarizeBy: none
+		sourceColumn: id_proveedor
+
+		annotation SummarizationSetBy = Automatic
+
+	column nro_guia_proveedor
+		dataType: string
+		lineageTag: 8b64b296-0766-4d47-ac18-f5ce6c8312e3
+		summarizeBy: none
+		sourceColumn: nro_guia_proveedor
+
+		annotation SummarizationSetBy = Automatic
+
+	column fecha_recepcion
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: 44332f01-2bda-42a8-a6e3-f4f4bb573c4e
+		summarizeBy: none
+		sourceColumn: fecha_recepcion
+
+		annotation SummarizationSetBy = Automatic
+
+	column fecha_recepcion_dia
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: fcc0be73-e90b-40a5-a601-45169557080e
+		summarizeBy: none
+		sourceColumn: fecha_recepcion_dia
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column periodo_recepcion
+		dataType: string
+		lineageTag: f7771613-af8a-44d8-ad0c-158103d290e9
+		summarizeBy: none
+		sourceColumn: periodo_recepcion
+
+		annotation SummarizationSetBy = Automatic
+
+	column estado_recepcion
+		dataType: string
+		lineageTag: 49745bf4-e8f9-47cb-afa2-eee9806d9aa1
+		summarizeBy: none
+		sourceColumn: estado_recepcion
+
+		annotation SummarizationSetBy = Automatic
+
+	column id_producto
+		dataType: int64
+		formatString: 0
+		lineageTag: 09dccb02-83c6-4bea-afdf-ab834882b523
+		summarizeBy: none
+		sourceColumn: id_producto
+
+		annotation SummarizationSetBy = Automatic
+
+	column id_bodega
+		dataType: int64
+		formatString: 0
+		lineageTag: 5f7e1c4d-f3b6-4a4f-a9f1-1ef7483c3a19
+		summarizeBy: none
+		sourceColumn: id_bodega
+
+		annotation SummarizationSetBy = Automatic
+
+	column cantidad_esperada
+		dataType: int64
+		formatString: 0
+		lineageTag: 1fcbb578-288a-4a32-aa24-519625ee3526
+		summarizeBy: sum
+		sourceColumn: cantidad_esperada
+
+		annotation SummarizationSetBy = Automatic
+
+	column cantidad_recibida
+		dataType: int64
+		formatString: 0
+		lineageTag: bc2d7979-1d98-498d-a5f1-f4f72e16b7eb
+		summarizeBy: sum
+		sourceColumn: cantidad_recibida
+
+		annotation SummarizationSetBy = Automatic
+
+	column cantidad_danada
+		dataType: int64
+		formatString: 0
+		lineageTag: 130ddb11-92f6-42c5-a70a-7a320db31fbc
+		summarizeBy: sum
+		sourceColumn: cantidad_danada
+
+		annotation SummarizationSetBy = Automatic
+
+	column cantidad_apta
+		dataType: int64
+		formatString: 0
+		lineageTag: e0a99f16-9677-4dfd-a53b-3bf2ae2d0220
+		summarizeBy: sum
+		sourceColumn: cantidad_apta
+
+		annotation SummarizationSetBy = Automatic
+
+	column motivo_dano
+		dataType: string
+		lineageTag: 0df2f74a-7b6d-44b1-a9f0-a0e68f72d21d
+		summarizeBy: none
+		sourceColumn: motivo_dano
+
+		annotation SummarizationSetBy = Automatic
+
+	partition v_kpi_recepciones_detalle = m
+		mode: import
+		source =
+				let
+				    Origen = PostgreSQL.Database("ep-royal-glade-ac55fitc-pooler.sa-east-1.aws.neon.tech", "si2_22026"),
+				    Vista = Origen{[Schema="logistica",Item="v_kpi_recepciones_detalle"]}[Data],
+				    Tipos = Table.TransformColumnTypes(Vista, {{"detalle_id", Int64.Type}, {"recepcion_id", Int64.Type}, {"id_oc", Int64.Type}, {"id_proveedor", Int64.Type}, {"nro_guia_proveedor", type text}, {"fecha_recepcion", type datetime}, {"fecha_recepcion_dia", type date}, {"periodo_recepcion", type text}, {"estado_recepcion", type text}, {"id_producto", Int64.Type}, {"id_bodega", Int64.Type}, {"cantidad_esperada", Int64.Type}, {"cantidad_recibida", Int64.Type}, {"cantidad_danada", Int64.Type}, {"cantidad_apta", Int64.Type}, {"motivo_dano", type text}})
+				in
+				    Tipos
+
+	annotation PBI_ResultType = Table
+
