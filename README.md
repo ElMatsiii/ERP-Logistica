@@ -269,6 +269,12 @@ Todas las rutas de `/api/logistica` exigen un usuario identificado: un token de 
 | `GET` | `/api/logistica/empleados` | Todos los empleados activos de `rrhh.empleado` (primero los de Logística) |
 | `GET` | `/api/logistica/bodegas` | Bodegas de Inventario donde ingresa la mercadería |
 | `GET` | `/api/logistica/integraciones/inventario` | Modo del cliente de Inventario (real o simulado) y si responde |
+| `GET` | `/api/logistica/integraciones/ventas` | Modo del cliente de Ventas (real o simulado) y si responde |
+| `POST` | `/api/logistica/integraciones/ventas/sincronizar` | Importa por API REST pedidos pagados de Ventas como OTs idempotentes (`EMITIR_GUIA`) |
+| `GET` | `/api/logistica/ventas/comunas` | Público (Ventas). Catálogo de comunas y regiones (solo lectura) |
+| `GET` | `/api/logistica/ventas/cobertura` | Público (Ventas). Cobertura vigente y servicios por comuna (`?comuna=...`, solo lectura) |
+| `POST` | `/api/logistica/ventas/cotizar-envio` | Público (Ventas). Cotización de opciones de envío y tarifas para checkout (solo lectura) |
+| `GET` | `/api/logistica/ventas/tracking/:criterio` | Público (Ventas). Seguimiento de envío por `id_pedido`, guía, OT o `num_seguimiento` (solo lectura) |
 | `GET` | `/api/logistica/kpis` | KPIs operativos y gerenciales del módulo (`?desde=&hasta=&transportista_id=&incluir_historicas=`, solo `COORDINADOR_LOGISTICA`) |
 | `GET` | `/api/health` | Público. Estado del servicio, conexión a BD y estado de RRHH (`rrhh: { modo, ok }`, con un tope de 3 s) |
 

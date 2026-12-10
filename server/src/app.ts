@@ -7,6 +7,7 @@ import { checkDatabaseConnection } from './lib/prisma.js';
 import { crearAutenticar } from './middleware/auth.middleware.js';
 import { createLogisticaRouter } from './routes/logistica.routes.js';
 import { createSesionRouter } from './routes/sesion.routes.js';
+import { createVentasIntegrationRouter } from './routes/ventasIntegration.routes.js';
 import { SesionService } from './services/sesion.service.js';
 
 export interface OpcionesApp {
@@ -67,6 +68,10 @@ export function crearApp(opciones: OpcionesApp): Express {
 
   // Sesión: GET /api/auth/config y POST /api/auth/login son públicos; GET /api/auth/me exige autenticación
   app.use('/api/auth', createSesionRouter({ sesion, autenticar, configAuth: opciones.configAuth }));
+
+  // Rutas de consulta (solo lectura) expuestas para el módulo de E-Commerce / Ventas
+  app.use('/api/logistica/ventas', createVentasIntegrationRouter());
+  app.use('/api/ventas-integration', createVentasIntegrationRouter());
 
   // Rutas de logística: todas exigen identificación (autenticar)
   app.use(

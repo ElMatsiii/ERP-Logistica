@@ -3,6 +3,7 @@ import path from 'path';
 import { crearApp } from './app.js';
 import { checkDatabaseConnection } from './lib/prisma.js';
 import { obtenerClienteInventario } from './integrations/inventario/index.js';
+import { obtenerClienteVentas } from './integrations/ventas/index.js';
 import { obtenerClienteRrhh, verificarRrhhConLimite } from './integrations/rrhh/index.js';
 import { ConfigAuthError, leerConfigAuth, type ConfigAuth } from './config/auth.config.js';
 
@@ -45,8 +46,9 @@ app.listen(PORT, async () => {
     console.warn('[INFO] Para migrar y poblar: npm run db:setup');
   }
 
-  // Muestra si se usará Inventario real o simulado (según INVENTARIO_API_URL)
+  // Muestra si se usará Inventario y Ventas reales o simulados (según *_API_URL)
   obtenerClienteInventario();
+  obtenerClienteVentas();
 
   // Muestra si RRHH se lee de la BD (esquema rrhh) o se simula (según RRHH_MODO)
   const rrhh = await verificarRrhhConLimite(obtenerClienteRrhh());

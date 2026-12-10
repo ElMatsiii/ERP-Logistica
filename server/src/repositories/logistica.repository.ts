@@ -11,6 +11,7 @@ import {
   mockDirecciones,
   mockComprasOc,
   mockRecepciones,
+  mockComunas,
 } from './fallbackData.js';
 
 export interface FiltrosTracking {
@@ -90,6 +91,32 @@ export interface RecepcionData {
   estado: string;
   observacion?: string;
   detalles: RecepcionItemData[];
+}
+
+export interface CrearOtDesdePedidoVentasData {
+  ot_id: string;
+  id_pedido: number;
+  id_operador: number;
+  nombre_operador: string;
+  estado: EstadoOT;
+  fecha_creacion?: Date;
+  cliente_id: number;
+  cliente_nombre: string | null;
+  cliente_rut: string | null;
+  direccion: {
+    comuna_id: number;
+    calle: string;
+    numero: string;
+    depto: string | null;
+    referencia: string | null;
+  };
+  detalles: Array<{
+    id_producto: number;
+    sku: string;
+    nombre_producto: string;
+    cant_solicitada: number;
+    cant_recolectada: number;
+  }>;
 }
 
 /** Respaldo cuando la BD no responde: el empleado real #23 (LOG_DESPACHO), tal como aparece en rrhh.empleado */
@@ -213,9 +240,36 @@ export class LogisticaRepository {
   // Caches en memoria para acelerar cotizaciones y navegación
   private cacheTransportistas: any[] | null = null;
   private cacheTransportistasExpira = 0;
+  private cacheComunas: any[] | null = null;
+  private cacheComunasExpira = 0;
   private cacheCoberturas = new Map<string, { data: any; expira: number }>();
   private cacheTarifas = new Map<string, { data: any; expira: number }>();
   private cacheComunasOt = new Map<string, { comuna_id: number; comuna_nombre: string | null }>();
+
+  getFallbackGuias() {
+    return this.fallbackGuias;
+  }
+
+  /**
+   * Obtiene la lista de comunas registradas (con caché en memoria).
+   */
+  async getComunas() {
+    const ahora = Date.now();
+    if (this.cacheComunas && this.cacheComunasExpira > ahora) {
+      return this.cacheComunas;
+    }
+    try {
+      const resultado = await prisma.log_comuna.findMany({
+        include: { region: true },
+        orderBy: { nombre: 'asc' },
+      });
+      this.cacheComunas = resultado;
+      this.cacheComunasExpira = ahora + 5 * 60 * 1000;
+      return resultado;
+    } catch (err) {
+      return mockComunas;
+    }
+  }
 
   /**
    * Obtiene de forma rápida y optimizada la comuna de destino de una OT para cotización,
@@ -780,6 +834,49 @@ export class LogisticaRepository {
   }
 
   /**
+   * Busca la guía de despacho más reciente por id_pedido (ej. "10294" o "PED-10294"),
+   * número de seguimiento (ej. "CHX-774091-CL"), ID de guía (ej. "GD-52301") u OT.
+   * Consulta exclusivamente tablas propias del esquema `logistica`.
+   */
+  async buscarGuiaPorCriterio(criterio: string) {
+    const q = criterio.trim();
+    if (!q) return null;
+
+    const matchPedido = /^(?:PED-)?(\d+)$/i.exec(q);
+    const pedidoId = matchPedido ? Number(matchPedido[1]) : null;
+
+    try {
+      const orClauses: Prisma.log_guia_despachoWhereInput[] = [
+        { num_seguimiento: { equals: q, mode: 'insensitive' } },
+        { id: { equals: q, mode: 'insensitive' } },
+        { ot_id: { equals: q, mode: 'insensitive' } },
+      ];
+      if (pedidoId !== null && Number.isInteger(pedidoId) && pedidoId > 0) {
+        orClauses.push({ ot: { id_pedido: pedidoId } });
+      }
+
+      return await prisma.log_guia_despacho.findFirst({
+        where: { OR: orClauses },
+        include: INCLUDE_GUIA_COMPLETA,
+        orderBy: { fecha_emision: 'desc' },
+      });
+    } catch (err) {
+      if (!esErrorDeConexion(err)) throw err;
+
+      const qLower = q.toLowerCase();
+      return (
+        this.fallbackGuias.find(
+          (g) =>
+            g.num_seguimiento.toLowerCase() === qLower ||
+            g.id.toLowerCase() === qLower ||
+            g.ot_id.toLowerCase() === qLower ||
+            (pedidoId !== null && g.ot && Number(g.ot.id_pedido) === pedidoId)
+        ) || null
+      );
+    }
+  }
+
+  /**
    * Agrega un nuevo evento a la bitácora de seguimiento (append-only)
    * y actualiza el campo denormalizado `estado_actual` en la guía.
    */
@@ -973,6 +1070,86 @@ export class LogisticaRepository {
         include: { detalles: true },
       });
     });
+  }
+
+  /**
+   * Busca si ya existe una OT para un id_pedido de Ventas (fuente de verdad de idempotencia).
+   */
+  async findOtPorPedidoId(
+    idPedido: number
+  ): Promise<{ id: string; id_pedido: number; estado: string } | null> {
+    return prisma.log_ot_picking.findFirst({
+      where: { id_pedido: idPedido },
+      select: { id: true, id_pedido: true, estado: true },
+    });
+  }
+
+  /**
+   * Crea de forma atómica e idempotente una dirección y una OT de picking desde un pedido pagado de Ventas.
+   * Nunca escribe fuera del esquema `logistica` ni usa respaldo en memoria si cae la BD.
+   */
+  async crearOtDesdePedidoVentas(
+    data: CrearOtDesdePedidoVentasData
+  ): Promise<{ creada: boolean; ot: { id: string; id_pedido: number; estado: string } }> {
+    try {
+      return await prisma.$transaction(async (tx: any) => {
+        const existente = await tx.log_ot_picking.findFirst({
+          where: { id_pedido: data.id_pedido },
+          select: { id: true, id_pedido: true, estado: true },
+        });
+        if (existente) {
+          return { creada: false, ot: existente };
+        }
+
+        const direccion = await tx.log_direccion.create({
+          data: {
+            cliente_id: data.cliente_id,
+            cliente_nombre: data.cliente_nombre,
+            cliente_rut: data.cliente_rut,
+            comuna_id: data.direccion.comuna_id,
+            calle: data.direccion.calle,
+            numero: data.direccion.numero,
+            depto: data.direccion.depto,
+            referencia: data.direccion.referencia,
+            activa: true,
+          },
+        });
+
+        const ot = await tx.log_ot_picking.create({
+          data: {
+            id: data.ot_id,
+            id_pedido: data.id_pedido,
+            id_operador: data.id_operador,
+            nombre_operador: data.nombre_operador,
+            estado: data.estado,
+            fecha_creacion: data.fecha_creacion ?? new Date(),
+            cliente_id: data.cliente_id,
+            cliente_nombre: data.cliente_nombre,
+            cliente_rut: data.cliente_rut,
+            direccion_id: direccion.id,
+            detalles: {
+              create: data.detalles.map((d) => ({
+                id_producto: d.id_producto,
+                sku: d.sku,
+                nombre_producto: d.nombre_producto,
+                cant_solicitada: d.cant_solicitada,
+                cant_recolectada: d.cant_recolectada,
+              })),
+            },
+          },
+          select: { id: true, id_pedido: true, estado: true },
+        });
+
+        return { creada: true, ot };
+      });
+    } catch (err: any) {
+      // Condición de carrera concurrente sobre el mismo ot_id (OT-V-<id_pedido>)
+      if (err?.code === 'P2002') {
+        const existente = await this.findOtPorPedidoId(data.id_pedido);
+        if (existente) return { creada: false, ot: existente };
+      }
+      throw err;
+    }
   }
 
   /**
