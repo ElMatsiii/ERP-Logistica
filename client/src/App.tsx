@@ -97,9 +97,6 @@ function AppContent() {
             <span>-</span>
             <span>Módulo de Logística y Transporte (Grupo 6)</span>
           </div>
-          <div className="text-slate-400">
-            Control de Acceso Basado en Roles (RBAC) · Sprint 3
-          </div>
         </div>
       </footer>
     </div>
