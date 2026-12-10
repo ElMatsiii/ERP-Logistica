@@ -5,18 +5,52 @@ dotenv.config();
 
 const prisma = new PrismaClient();
 
+// Hosts considerados locales. 'postgres' es el nombre del servicio de base de datos en
+// docker-compose.yml: si se renombra ese servicio, actualizar también esta lista.
+const HOSTS_LOCALES = ['localhost', '127.0.0.1', 'postgres'];
+
+/**
+ * Detiene el seed si DATABASE_URL no apunta a una base local, salvo SEED_PERMITIR_REMOTO=1.
+ * El seed borra tablas completas: corrido contra la base compartida destruye datos reales
+ * de Logística y de los módulos vecinos que los leen.
+ */
+export function verificarBaseLocal(
+  databaseUrl: string | undefined = process.env.DATABASE_URL,
+  permitirRemoto: string | undefined = process.env.SEED_PERMITIR_REMOTO
+): void {
+  if (permitirRemoto === '1') {
+    console.warn('[WARN] SEED_PERMITIR_REMOTO=1: se omite la verificación de base local.');
+    return;
+  }
+
+  let host = '';
+  try {
+    host = new URL(databaseUrl ?? '').hostname;
+  } catch {
+    // URL ausente o inválida: no se puede confirmar que sea local
+  }
+
+  if (!HOSTS_LOCALES.includes(host)) {
+    throw new Error(
+      `El seed se detuvo: DATABASE_URL apunta a "${host || '(vacía o inválida)'}", que no es una base local ` +
+        `(${HOSTS_LOCALES.join(', ')}).\n` +
+        'El seed BORRA los datos de las tablas de logística antes de cargar los de prueba, ' +
+        'por eso no se usa contra la base compartida.\n' +
+        'Si de verdad quieres ejecutarlo contra esta base, vuelve a correrlo con SEED_PERMITIR_REMOTO=1.'
+    );
+  }
+}
+
 export async function main() {
+  verificarBaseLocal();
+
   console.log('[INFO] Iniciando seed de Base de Datos para LesGo ERP (Esquema: logistica)...');
 
   // Limpiar tablas previas en orden de dependencias
-  await prisma.comprasOcDetalle.deleteMany({});
-  await prisma.comprasOc.deleteMany({});
   await prisma.invProducto.deleteMany({});
   await prisma.ventasPedidoDetalle.deleteMany({});
   await prisma.ventasPedido.deleteMany({});
   await prisma.ventasCliente.deleteMany({});
-  await prisma.log_recepcion_detalle.deleteMany({});
-  await prisma.log_recepcion.deleteMany({});
   await prisma.log_incidencia.deleteMany({});
   await prisma.log_bulto_detalle.deleteMany({});
   await prisma.log_estado_envio.deleteMany({});
@@ -33,10 +67,6 @@ export async function main() {
   await prisma.log_region.deleteMany({});
   await prisma.log_servicio.deleteMany({});
   await prisma.log_transportista.deleteMany({});
-  // Al final: las OT y las recepciones apuntan a los empleados.
-  await prisma.rrhhUsuario.deleteMany({});
-  await prisma.rrhhRol.deleteMany({});
-  await prisma.rrhhEmpleado.deleteMany({});
 
   // 1. REGIONES (10 registros)
   console.log('[INFO] Insertando regiones...');
@@ -273,24 +303,10 @@ export async function main() {
     await prisma.log_direccion.create({ data: d });
   }
 
-  // Empleados de prueba (simulan rrhh.empleado). Van antes de las OT y las recepciones,
-  // que los referencian con FK (id_operador, id_empleado_receptor).
-  console.log('[INFO] Insertando empleados de prueba (RRHH)...');
-  const testEmpleados = [
-    { id_empleado: 301, nombre: 'Carlos Gómez', cargo: 'Operador de Bodega Central' },
-    { id_empleado: 302, nombre: 'Juan Tapia', cargo: 'Operador de Picking Zona Norte' },
-    { id_empleado: 303, nombre: 'Loreto Silva', cargo: 'Operadora de Bodega Packing' },
-    { id_empleado: 304, nombre: 'Esteban Paredes', cargo: 'Operador de Recepción y Despacho' },
-    { id_empleado: 305, nombre: 'Maximiliano Pizarro', cargo: 'Coordinador de Despacho' },
-    { id_empleado: 306, nombre: 'Máximo Sazo', cargo: 'Administrador de Logística' },
-    { id_empleado: 307, nombre: 'Nicolás Rojas', cargo: 'Coordinador de Transporte' },
-    { id_empleado: 308, nombre: 'Daniela Infante', cargo: 'Analista de Control Logístico' },
-    { id_empleado: 309, nombre: 'Javier Catalán', cargo: 'Supervisor de Última Milla' },
-    { id_empleado: 310, nombre: 'Bastián Salinas', cargo: 'Especialista de Inventario y Cubicación' },
-  ];
-  for (const emp of testEmpleados) {
-    await prisma.rrhhEmpleado.create({ data: emp });
-  }
+  // Operador y receptor salen del maestro de RRHH (rrhh.empleado): con la FK de db/ddl/004,
+  // un id que no exista allí no se puede guardar, e Inventario lo rechaza al despachar o recibir.
+  // #5 Constanza Vergara, Jefe(a) de Logística y Transporte: la única de Logística en RRHH (07-12-2026).
+  const EMPLEADO_LOGISTICA = { id: 5, nombre: 'Constanza Vergara' };
 
   // 8. ÓRDENES DE TRABAJO (OT PICKING) (12 registros con variados estados)
   console.log('[INFO] Insertando órdenes de trabajo de picking (OT)...');
@@ -298,8 +314,8 @@ export async function main() {
     {
       id: 'OT-4091',
       id_pedido: 10294,
-      id_operador: 301,
-      nombre_operador: 'Carlos Gómez (Bodega Central)',
+      id_operador: EMPLEADO_LOGISTICA.id,
+      nombre_operador: EMPLEADO_LOGISTICA.nombre,
       estado: EstadoOT.CERRADO,
       cliente_id: 1001,
       cliente_nombre: 'Martín Almeyda',
@@ -310,8 +326,8 @@ export async function main() {
     {
       id: 'OT-4092',
       id_pedido: 10295,
-      id_operador: 302,
-      nombre_operador: 'Juan Tapia (Picking Zona Norte)',
+      id_operador: EMPLEADO_LOGISTICA.id,
+      nombre_operador: EMPLEADO_LOGISTICA.nombre,
       estado: EstadoOT.CERRADO,
       cliente_id: 1002,
       cliente_nombre: 'Constanza Valenzuela',
@@ -322,8 +338,8 @@ export async function main() {
     {
       id: 'OT-4093',
       id_pedido: 10296,
-      id_operador: 301,
-      nombre_operador: 'Carlos Gómez (Bodega Central)',
+      id_operador: EMPLEADO_LOGISTICA.id,
+      nombre_operador: EMPLEADO_LOGISTICA.nombre,
       estado: EstadoOT.CERRADO,
       cliente_id: 1003,
       cliente_nombre: 'Felipe Quiroz',
@@ -334,8 +350,8 @@ export async function main() {
     {
       id: 'OT-4094',
       id_pedido: 10297,
-      id_operador: 303,
-      nombre_operador: 'Loreto Silva (Bodega Packing)',
+      id_operador: EMPLEADO_LOGISTICA.id,
+      nombre_operador: EMPLEADO_LOGISTICA.nombre,
       estado: EstadoOT.CERRADO,
       cliente_id: 1005,
       cliente_nombre: 'Rodrigo Saavedra',
@@ -346,8 +362,8 @@ export async function main() {
     {
       id: 'OT-4095',
       id_pedido: 10298,
-      id_operador: 302,
-      nombre_operador: 'Juan Tapia (Picking Zona Norte)',
+      id_operador: EMPLEADO_LOGISTICA.id,
+      nombre_operador: EMPLEADO_LOGISTICA.nombre,
       estado: EstadoOT.CERRADO,
       cliente_id: 1006,
       cliente_nombre: 'Camila Montecinos',
@@ -358,8 +374,8 @@ export async function main() {
     {
       id: 'OT-4096',
       id_pedido: 10299,
-      id_operador: 304,
-      nombre_operador: 'Esteban Paredes (Logística)',
+      id_operador: EMPLEADO_LOGISTICA.id,
+      nombre_operador: EMPLEADO_LOGISTICA.nombre,
       estado: EstadoOT.CERRADO,
       cliente_id: 1007,
       cliente_nombre: 'Ignacio Cifuentes',
@@ -370,8 +386,8 @@ export async function main() {
     {
       id: 'OT-4097',
       id_pedido: 10300,
-      id_operador: 301,
-      nombre_operador: 'Carlos Gómez (Bodega Central)',
+      id_operador: EMPLEADO_LOGISTICA.id,
+      nombre_operador: EMPLEADO_LOGISTICA.nombre,
       estado: EstadoOT.PENDIENTE,
       cliente_id: 1004,
       cliente_nombre: 'Bárbara Henríquez',
@@ -382,8 +398,8 @@ export async function main() {
     {
       id: 'OT-4098',
       id_pedido: 10301,
-      id_operador: 302,
-      nombre_operador: 'Juan Tapia (Picking Zona Norte)',
+      id_operador: EMPLEADO_LOGISTICA.id,
+      nombre_operador: EMPLEADO_LOGISTICA.nombre,
       estado: EstadoOT.PARCIAL,
       cliente_id: 1008,
       cliente_nombre: 'Valentina Soto',
@@ -394,8 +410,8 @@ export async function main() {
     {
       id: 'OT-4099',
       id_pedido: 10302,
-      id_operador: 303,
-      nombre_operador: 'Loreto Silva (Bodega Packing)',
+      id_operador: EMPLEADO_LOGISTICA.id,
+      nombre_operador: EMPLEADO_LOGISTICA.nombre,
       estado: EstadoOT.EN_PROCESO,
       cliente_id: 1009,
       cliente_nombre: 'Sebastián Lagos',
@@ -406,8 +422,8 @@ export async function main() {
     {
       id: 'OT-4100',
       id_pedido: 10303,
-      id_operador: 304,
-      nombre_operador: 'Esteban Paredes (Logística)',
+      id_operador: EMPLEADO_LOGISTICA.id,
+      nombre_operador: EMPLEADO_LOGISTICA.nombre,
       estado: EstadoOT.PENDIENTE,
       cliente_id: 1010,
       cliente_nombre: 'Paulina Morales',
@@ -419,8 +435,8 @@ export async function main() {
     {
       id: 'OT-4101',
       id_pedido: 10304,
-      id_operador: 301,
-      nombre_operador: 'Carlos Gómez (Bodega Central)',
+      id_operador: EMPLEADO_LOGISTICA.id,
+      nombre_operador: EMPLEADO_LOGISTICA.nombre,
       estado: EstadoOT.CERRADO,
       cliente_id: 1011,
       cliente_nombre: 'Gastón Araya (Comuna Sin Cobertura)',
@@ -431,8 +447,8 @@ export async function main() {
     {
       id: 'OT-4102',
       id_pedido: 10305,
-      id_operador: 303,
-      nombre_operador: 'Loreto Silva (Bodega Packing)',
+      id_operador: EMPLEADO_LOGISTICA.id,
+      nombre_operador: EMPLEADO_LOGISTICA.nombre,
       estado: EstadoOT.CERRADO,
       cliente_id: 1001,
       cliente_nombre: 'Martín Almeyda',
@@ -782,44 +798,11 @@ export async function main() {
     await prisma.log_incidencia.create({ data: inc });
   }
 
-  // 17. RECEPCIONES DE ÓRDENES DE COMPRA (log_recepcion y log_recepcion_detalle) (10 registros c/u)
-  console.log('[INFO] Insertando recepciones de órdenes de compra y su detalle...');
-  const recepcionesData = [
-    { id: 1, id_oc: 8001, id_proveedor: 4, nro_guia_proveedor: 'GP-8001-1', id_empleado_receptor: 301, estado: 'CONFORME', observacion: 'Recepción completa lote Star Wars UCS sin daños' },
-    { id: 2, id_oc: 8002, id_proveedor: 3, nro_guia_proveedor: 'GP-8002-1', id_empleado_receptor: 302, estado: 'CON_OBSERVACIONES', observacion: '1 caja con abolladura leve en esquina' },
-    { id: 3, id_oc: 8003, id_proveedor: 4, nro_guia_proveedor: 'GP-8003-1', id_empleado_receptor: 303, estado: 'CONFORME', observacion: 'Ingreso línea LEGO Icons verificado al 100%' },
-    { id: 4, id_oc: 8004, id_proveedor: 2, nro_guia_proveedor: 'GP-8004-1', id_empleado_receptor: 301, estado: 'PARCIAL', observacion: 'Faltaron 2 unidades de LEGO Camp Nou respecto a guía proveedor' },
-    { id: 5, id_oc: 8005, id_proveedor: 4, nro_guia_proveedor: 'GP-8005-1', id_empleado_receptor: 304, estado: 'CONFORME', observacion: 'Pallet sellado de fábrica LEGO Dinamarca' },
-    { id: 6, id_oc: 8006, id_proveedor: 3, nro_guia_proveedor: 'GP-8006-1', id_empleado_receptor: 302, estado: 'CONFORME', observacion: 'Recepción conforme línea Harry Potter' },
-    { id: 7, id_oc: 8007, id_proveedor: 2, nro_guia_proveedor: 'GP-8007-1', id_empleado_receptor: 303, estado: 'CON_OBSERVACIONES', observacion: 'Sello de seguridad húmedo en 1 unidad' },
-    { id: 8, id_oc: 8008, id_proveedor: 4, nro_guia_proveedor: 'GP-8008-1', id_empleado_receptor: 301, estado: 'CONFORME', observacion: 'Lote Ninjago ingresado a rack A-12' },
-    { id: 9, id_oc: 8009, id_proveedor: 3, nro_guia_proveedor: 'GP-8009-1', id_empleado_receptor: 304, estado: 'CONFORME', observacion: 'Reposición stock seguridad temporada Q4' },
-    { id: 10, id_oc: 8010, id_proveedor: 1, nro_guia_proveedor: 'GP-8010-1', id_empleado_receptor: 302, estado: 'CONFORME', observacion: 'Recepción validada por código EAN' },
-  ];
-  for (const rec of recepcionesData) {
-    await prisma.log_recepcion.create({ data: rec });
-  }
-
-  const recepcionesDetalleData = [
-    { id: 1, recepcion_id: 1, id_producto: 11, id_bodega: 1, cantidad_esperada: 10, cantidad_recibida: 10, cantidad_danada: 0, motivo_dano: null },
-    { id: 2, recepcion_id: 2, id_producto: 12, id_bodega: 1, cantidad_esperada: 15, cantidad_recibida: 15, cantidad_danada: 1, motivo_dano: 'Caja aplastada en esquina superior' },
-    { id: 3, recepcion_id: 3, id_producto: 112, id_bodega: 1, cantidad_esperada: 8, cantidad_recibida: 8, cantidad_danada: 0, motivo_dano: null },
-    { id: 4, recepcion_id: 4, id_producto: 117, id_bodega: 1, cantidad_esperada: 12, cantidad_recibida: 10, cantidad_danada: 0, motivo_dano: 'Faltante de origen en despacho proveedor' },
-    { id: 5, recepcion_id: 5, id_producto: 32, id_bodega: 1, cantidad_esperada: 20, cantidad_recibida: 20, cantidad_danada: 0, motivo_dano: null },
-    { id: 6, recepcion_id: 6, id_producto: 88, id_bodega: 2, cantidad_esperada: 10, cantidad_recibida: 10, cantidad_danada: 0, motivo_dano: null },
-    { id: 7, recepcion_id: 7, id_producto: 121, id_bodega: 2, cantidad_esperada: 14, cantidad_recibida: 14, cantidad_danada: 1, motivo_dano: 'Empaque exterior con humedad' },
-    { id: 8, recepcion_id: 8, id_producto: 42, id_bodega: 2, cantidad_esperada: 10, cantidad_recibida: 10, cantidad_danada: 0, motivo_dano: null },
-    { id: 9, recepcion_id: 9, id_producto: 111, id_bodega: 2, cantidad_esperada: 6, cantidad_recibida: 6, cantidad_danada: 0, motivo_dano: null },
-    { id: 10, recepcion_id: 10, id_producto: 120, id_bodega: 2, cantidad_esperada: 10, cantidad_recibida: 10, cantidad_danada: 0, motivo_dano: null },
-  ];
-  for (const rdet of recepcionesDetalleData) {
-    await prisma.log_recepcion_detalle.create({ data: rdet });
-  }
-
   // ==========================================================================
-  // 18. TABLAS DE PRUEBA DE MÓDULOS VECINOS (Sección 9.2 - 10 tablas test_log_*)
+  // 17. TABLAS DE PRUEBA DE MÓDULOS VECINOS (Sección 9.2 - test_log_*)
+  // RRHH y Compras ya no se simulan: se usan rrhh.empleado y compras.compras_oc.
   // ==========================================================================
-  console.log('[INFO] Insertando datos de prueba en las 10 tablas test_log_*...');
+  console.log('[INFO] Insertando datos de prueba en las tablas test_log_* (Ventas e Inventario)...');
 
   const testClientes = [
     { id_cliente: 1001, nombre: 'Martín Almeyda', rut: '17.291.844-3', email: 'm.almeyda@cliente.cl' },
@@ -893,70 +876,6 @@ export async function main() {
     await prisma.ventasPedidoDetalle.create({ data: pdet });
   }
 
-  const testRoles = [
-    { id_rol: 1, nombre: 'Administrador' },
-    { id_rol: 2, nombre: 'Coordinador de despacho' },
-    { id_rol: 3, nombre: 'Operador de bodega' },
-    { id_rol: 4, nombre: 'Supervisor de Transporte' },
-    { id_rol: 5, nombre: 'Analista de KPIs' },
-    { id_rol: 6, nombre: 'Inspector de Recepción' },
-    { id_rol: 7, nombre: 'Encargado de Cubicación' },
-    { id_rol: 8, nombre: 'Auditor de Inventario' },
-    { id_rol: 9, nombre: 'Ejecutivo de Postventa' },
-    { id_rol: 10, nombre: 'Consulta General ERP' },
-  ];
-  for (const rol of testRoles) {
-    await prisma.rrhhRol.create({ data: rol });
-  }
-
-  const testUsuarios = [
-    { id_usuario: 1, id_empleado: 305, id_rol: 2, username: 'mpizarro', password_hash: '$2b$10$hash_coordinador_1', activo: true },
-    { id_usuario: 2, id_empleado: 306, id_rol: 1, username: 'msazo', password_hash: '$2b$10$hash_admin_1', activo: true },
-    { id_usuario: 3, id_empleado: 301, id_rol: 3, username: 'cgomez', password_hash: '$2b$10$hash_operador_1', activo: true },
-    { id_usuario: 4, id_empleado: 302, id_rol: 3, username: 'jtapia', password_hash: '$2b$10$hash_operador_2', activo: true },
-    { id_usuario: 5, id_empleado: 303, id_rol: 3, username: 'lsilva', password_hash: '$2b$10$hash_operador_3', activo: true },
-    { id_usuario: 6, id_empleado: 304, id_rol: 3, username: 'eparedes', password_hash: '$2b$10$hash_operador_4', activo: true },
-    { id_usuario: 7, id_empleado: 307, id_rol: 2, username: 'nrojas', password_hash: '$2b$10$hash_coordinador_2', activo: true },
-    { id_usuario: 8, id_empleado: 308, id_rol: 1, username: 'dinfante', password_hash: '$2b$10$hash_admin_2', activo: true },
-    { id_usuario: 9, id_empleado: 309, id_rol: 2, username: 'jcatalan', password_hash: '$2b$10$hash_coordinador_3', activo: true },
-    { id_usuario: 10, id_empleado: 310, id_rol: 3, username: 'bsalinas', password_hash: '$2b$10$hash_operador_5', activo: true },
-  ];
-  for (const usr of testUsuarios) {
-    await prisma.rrhhUsuario.create({ data: usr });
-  }
-
-  const testComprasOc = [
-    { id_oc: 8001, id_proveedor: 4, proveedor: 'LEGO System A/S (Billund, Dinamarca)', estado: 'EMITIDA' },
-    { id_oc: 8002, id_proveedor: 3, proveedor: 'LEGO Distribution LATAM (México)', estado: 'EMITIDA' },
-    { id_oc: 8003, id_proveedor: 4, proveedor: 'LEGO System A/S (Billund, Dinamarca)', estado: 'RECIBIDA' },
-    { id_oc: 8004, id_proveedor: 2, proveedor: 'Importadora Bricks Chile SpA', estado: 'PARCIAL' },
-    { id_oc: 8005, id_proveedor: 4, proveedor: 'LEGO System A/S (Billund, Dinamarca)', estado: 'RECIBIDA' },
-    { id_oc: 8006, id_proveedor: 3, proveedor: 'LEGO Distribution LATAM (México)', estado: 'EMITIDA' },
-    { id_oc: 8007, id_proveedor: 2, proveedor: 'Importadora Bricks Chile SpA', estado: 'EMITIDA' },
-    { id_oc: 8008, id_proveedor: 4, proveedor: 'LEGO System A/S (Billund, Dinamarca)', estado: 'RECIBIDA' },
-    { id_oc: 8009, id_proveedor: 3, proveedor: 'LEGO Distribution LATAM (México)', estado: 'EMITIDA' },
-    { id_oc: 8010, id_proveedor: 1, proveedor: 'Distribuidora Oficial Juguetes Sur Ltda.', estado: 'RECIBIDA' },
-  ];
-  for (const oc of testComprasOc) {
-    await prisma.comprasOc.create({ data: oc });
-  }
-
-  const testComprasOcDetalle = [
-    { id: 1, id_oc: 8001, id_producto: 11, cantidad_esperada: 10 },
-    { id: 2, id_oc: 8002, id_producto: 12, cantidad_esperada: 15 },
-    { id: 3, id_oc: 8003, id_producto: 112, cantidad_esperada: 8 },
-    { id: 4, id_oc: 8004, id_producto: 117, cantidad_esperada: 12 },
-    { id: 5, id_oc: 8005, id_producto: 32, cantidad_esperada: 20 },
-    { id: 6, id_oc: 8006, id_producto: 88, cantidad_esperada: 10 },
-    { id: 7, id_oc: 8007, id_producto: 121, cantidad_esperada: 14 },
-    { id: 8, id_oc: 8008, id_producto: 42, cantidad_esperada: 10 },
-    { id: 9, id_oc: 8009, id_producto: 111, cantidad_esperada: 6 },
-    { id: 10, id_oc: 8010, id_producto: 120, cantidad_esperada: 10 },
-  ];
-  for (const ocd of testComprasOcDetalle) {
-    await prisma.comprasOcDetalle.create({ data: ocd });
-  }
-
   // Sincronizar secuencias autoincrementales en el esquema logistica tras inserción de IDs explícitos
   const tablasConSecuencia: Array<{ tabla: string; col: string }> = [
     { tabla: 'log_region', col: 'id' },
@@ -972,17 +891,10 @@ export async function main() {
     { tabla: 'log_estado_envio', col: 'id' },
     { tabla: 'log_bulto_detalle', col: 'id' },
     { tabla: 'log_incidencia', col: 'id' },
-    { tabla: 'log_recepcion', col: 'id' },
-    { tabla: 'log_recepcion_detalle', col: 'id' },
     { tabla: 'test_log_ventas_cliente', col: 'id_cliente' },
     { tabla: 'test_log_ventas_pedido', col: 'id_pedido' },
     { tabla: 'test_log_ventas_pedido_detalle', col: 'id' },
     { tabla: 'test_log_inv_mov', col: 'id_mov' },
-    { tabla: 'test_log_rrhh_empleado', col: 'id_empleado' },
-    { tabla: 'test_log_rrhh_rol', col: 'id_rol' },
-    { tabla: 'test_log_rrhh_usuario', col: 'id_usuario' },
-    { tabla: 'test_log_compras_oc', col: 'id_oc' },
-    { tabla: 'test_log_compras_oc_detalle', col: 'id' },
   ];
 
   for (const item of tablasConSecuencia) {
@@ -991,7 +903,7 @@ export async function main() {
     );
   }
 
-  console.log('[OK] Seed completado exitosamente en esquema "logistica" (27 tablas pobladas: 17 log_* y 10 test_log_* con >= 10 registros c/u).');
+  console.log('[OK] Seed completado exitosamente en esquema "logistica" (15 log_* y 5 test_log_* con >= 10 registros c/u).');
 }
 
 if (require.main === module) {

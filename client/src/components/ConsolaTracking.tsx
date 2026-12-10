@@ -58,17 +58,12 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
   // Formulario de nuevo evento
   const [nuevoEstado, setNuevoEstado] = useState<string>('En tránsito');
   const [nuevaObservacion, setNuevaObservacion] = useState<string>('');
-  const [usuarioResponsable, setUsuarioResponsable] = useState<string>(user.nombre);
   const [guardandoEvento, setGuardandoEvento] = useState<boolean>(false);
   const [mensajeExitoEvento, setMensajeExitoEvento] = useState<string | null>(null);
   const [incidenciaPostventa, setIncidenciaPostventa] = useState<IncidenciaPostventa | null>(null);
   const [payloadPostventa, setPayloadPostventa] = useState<PayloadPostventa | null>(null);
   const [preparandoDerivacion, setPreparandoDerivacion] = useState(false);
   const [errorDerivacion, setErrorDerivacion] = useState<string | null>(null);
-
-  useEffect(() => {
-    setUsuarioResponsable(user.nombre);
-  }, [user]);
 
   // Reintento de la confirmación de stock con Inventario
   const [reintentandoStock, setReintentandoStock] = useState<boolean>(false);
@@ -161,7 +156,7 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
     try {
       setReintentandoStock(true);
       setMensajeStock(null);
-      const res = await reintentarStockGuia(guiaSeleccionada.id, usuarioResponsable);
+      const res = await reintentarStockGuia(guiaSeleccionada.id);
       setMensajeStock({ ok: res.inventario.ok, texto: res.mensaje });
       setGuiaSeleccionada(res.guia);
       setGuias((prev) => prev.map((item) => (item.id === res.guia.id ? res.guia : item)));
@@ -184,7 +179,6 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
       const res = await registrarEventoTracking(guiaSeleccionada.id, {
         estado: nuevoEstado,
         observacion: nuevaObservacion || `Cambio de estado a "${nuevoEstado}" registrado en bitácora`,
-        usuario_responsable: usuarioResponsable,
       });
 
       setMensajeExitoEvento('Evento registrado exitosamente en la bitácora.');
@@ -684,7 +678,7 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
 
                   <div className="flex items-center justify-between pt-1">
                     <span className="text-[10px] text-slate-400">
-                      Operador: <strong className="text-slate-600">{usuarioResponsable}</strong>
+                      Responsable: <strong className="text-slate-600">{user.nombre}</strong>
                     </span>
 
                     <button

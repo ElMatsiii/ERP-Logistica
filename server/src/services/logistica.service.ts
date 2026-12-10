@@ -3,6 +3,8 @@ import {
   FiltrosTracking,
   EmisionGuiaData,
   RecepcionData,
+  ResponsableEvento,
+  esErrorDeConexion,
 } from '../repositories/logistica.repository.js';
 import {
   cubicarBultos,
@@ -11,6 +13,7 @@ import {
   generarIdGuia,
   validarDimensionesBulto,
   evaluarRecepcionOc,
+  validarRecepcionContraPendiente,
   BultoInput,
   LineaRecepcionInput,
 } from '../domain/cubicacion.js';
@@ -21,12 +24,23 @@ import {
   type ClienteInventario,
   type LineaDespachoInventario,
 } from '../integrations/inventario/index.js';
+import { ValidationError } from './errores.js';
+import { OperadoresService } from './operadores.service.js';
+
+// ValidationError vive en services/errores.ts; se re-exporta para no cambiar las importaciones existentes
+export { ValidationError };
 
 /** Estados que asigna el sistema mientras Inventario confirma el egreso de stock */
 export const ESTADO_PENDIENTE_STOCK = 'Pendiente de stock';
 export const ESTADO_ERROR_STOCK = 'Error de stock';
 export const ESTADO_PREPARADO = 'Preparado';
 const ESTADOS_STOCK = [ESTADO_PENDIENTE_STOCK, ESTADO_ERROR_STOCK];
+
+/**
+ * Las vistas de Compras solo muestran OC EMITIDA o CON_PROBLEMAS: una OC que no aparece puede
+ * no existir o estar en otro estado (COMPLETADA, CANCELADA, BORRADOR). Respuesta 404.
+ */
+const mensajeOcNoRecepcionable = (idOc: number) => `La OC #${idOc} no existe o no admite recepciones.`;
 
 /** Resultado de pedirle a Inventario que confirme el egreso de una guía */
 export interface ConfirmacionStock {
@@ -38,14 +52,6 @@ export interface ConfirmacionStock {
   reintentable?: boolean;
 }
 
-export class ValidationError extends Error {
-  statusCode: number;
-  constructor(message: string, statusCode: number = 422) {
-    super(message);
-    this.name = 'ValidationError';
-    this.statusCode = statusCode;
-  }
-}
 
 /**
  * Convierte un error de Inventario en una respuesta para nuestro cliente:
@@ -74,7 +80,21 @@ export interface EmitirGuiaRequest {
   transportista_id: number;
   servicio_id: number;
   bultos: BultoInput[];
-  usuario_responsable?: string;
+}
+
+export const MENSAJE_SIN_RESPONSABLE = 'No se pudo identificar al usuario que realiza la acción.';
+
+/**
+ * El responsable de cada acción es el usuario autenticado (req.usuario), nunca un texto del body.
+ * Sin un empleado válido no se registra nada: ya no hay responsable por defecto.
+ */
+function exigirResponsable(responsable: ResponsableEvento | undefined | null): ResponsableEvento {
+  const id = responsable?.id_empleado;
+  const nombre = typeof responsable?.nombre === 'string' ? responsable.nombre.trim() : '';
+  if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0 || !nombre) {
+    throw new ValidationError(MENSAJE_SIN_RESPONSABLE, 401);
+  }
+  return { id_empleado: id, nombre };
 }
 
 export interface CotizarRequest {
@@ -136,11 +156,14 @@ function aNumeroONulo(valor: unknown): number | null {
 export class LogisticaService {
   private repository: LogisticaRepository;
   private inventarioInyectado?: ClienteInventario;
+  /** Reglas de RRHH para operadores y receptores (integrations/rrhh, respeta RRHH_MODO) */
+  private operadores: OperadoresService;
   private cacheFichas = new Map<number, { ficha: FichaProducto; expira: number }>();
 
-  constructor(repository?: LogisticaRepository, inventario?: ClienteInventario) {
+  constructor(repository?: LogisticaRepository, inventario?: ClienteInventario, operadores?: OperadoresService) {
     this.repository = repository || new LogisticaRepository();
     this.inventarioInyectado = inventario;
+    this.operadores = operadores || new OperadoresService();
   }
 
   /** Cliente de Inventario (real o simulado según INVENTARIO_API_URL); inyectable en tests */
@@ -151,8 +174,13 @@ export class LogisticaService {
   /**
    * Obtiene las órdenes de trabajo disponibles y su estado.
    */
+  /**
+   * OT pendientes de despacho: las que todavía no tienen guía (un pedido, una guía).
+   * Las que ya tienen guía, incluidas las cargas históricas, se siguen en la consola de tracking.
+   */
   async getPedidosPendientes() {
-    return this.repository.getPedidosPendientes();
+    const ots = await this.repository.getPedidosPendientes();
+    return ots.filter((ot: any) => !(Array.isArray(ot.guias) && ot.guias.length > 0));
   }
 
   /**
@@ -368,7 +396,9 @@ export class LogisticaService {
    * Luego la guía se crea en 'Pendiente de stock' y, según responda Inventario,
    * pasa a 'Preparado' o queda en 'Error de stock' (se reintenta con reintentarConfirmacionStock).
    */
-  async emitirGuia(input: EmitirGuiaRequest) {
+  async emitirGuia(input: EmitirGuiaRequest, responsableSesion: ResponsableEvento) {
+    const responsable = exigirResponsable(responsableSesion);
+
     // 1. Obtener la OT
     const ot = await this.repository.getOtById(input.ot_id);
     if (!ot) {
@@ -480,7 +510,6 @@ export class LogisticaService {
     // Generar identificadores
     const guiaId = generarIdGuia();
     const numSeguimiento = generarNumeroSeguimiento(transportista.nombre);
-    const usuarioResponsable = input.usuario_responsable || 'M. Pizarro';
 
     // Bultos a persistir
     const bultosAPersistir = resultadoCubicacion.bultos.map((b) => ({
@@ -503,7 +532,7 @@ export class LogisticaService {
       peso_volumetrico_total_kg: resultadoCubicacion.peso_volumetrico_total_kg,
       costo_envio: costoEnvio,
       estado_inicial: ESTADO_PENDIENTE_STOCK,
-      usuario_responsable: usuarioResponsable,
+      responsable,
       bultos: bultosAPersistir,
     };
 
@@ -515,7 +544,7 @@ export class LogisticaService {
       guiaId,
       ot,
       numSeguimiento,
-      usuarioResponsable
+      responsable
     );
 
     return {
@@ -531,7 +560,8 @@ export class LogisticaService {
    * Vuelve a pedir a Inventario que confirme el egreso de una guía en 'Pendiente de stock'
    * o 'Error de stock'. Es seguro repetirlo: Inventario es idempotente por id_despacho.
    */
-  async reintentarConfirmacionStock(guiaId: string, usuarioResponsable?: string) {
+  async reintentarConfirmacionStock(guiaId: string, responsableSesion: ResponsableEvento) {
+    const responsable = exigirResponsable(responsableSesion);
     const guiaActual = await this.repository.getGuiaById(guiaId);
     if (!guiaActual) {
       throw new ValidationError(`La guía ${guiaId} no existe`, 404);
@@ -552,7 +582,7 @@ export class LogisticaService {
       guiaId,
       ot,
       guiaActual.num_seguimiento,
-      usuarioResponsable || 'M. Pizarro'
+      responsable
     );
 
     return {
@@ -602,19 +632,21 @@ export class LogisticaService {
   /**
    * Llama al egreso de Inventario y deja registrado el resultado en la bitácora de la guía.
    * Si Inventario falla, la guía queda en 'Error de stock' (no se lanza: la guía ya existe).
+   * El egreso se registra a nombre de quien despacha o reintenta (el usuario de la sesión, de
+   * rrhh.empleado), no del operador de picking de la OT. responsable ya viene validado por exigirResponsable.
    */
   private async confirmarEgreso(
     guiaId: string,
     ot: { id_pedido: number; id_operador: number; detalles?: any[] },
     numSeguimiento: string,
-    usuarioResponsable: string
+    responsable: ResponsableEvento
   ): Promise<{ guia: any; inventario: ConfirmacionStock }> {
     try {
       const resultado = await this.inventario.registrarDespacho({
         id_despacho: guiaId,
         num_seguimiento: numSeguimiento,
         id_pedido: ot.id_pedido,
-        id_empleado: ot.id_operador,
+        id_empleado: responsable.id_empleado,
         lineas: this.lineasDespacho(ot),
       });
 
@@ -624,7 +656,7 @@ export class LogisticaService {
       const { guia } = await this.repository.registrarEventoTracking(
         guiaId,
         ESTADO_PREPARADO,
-        usuarioResponsable,
+        responsable,
         `Inventario confirmó el egreso de stock (movimiento #${resultado.egreso.id_movimiento})${liberacion}.`
       );
 
@@ -643,7 +675,7 @@ export class LogisticaService {
       const { guia } = await this.repository.registrarEventoTracking(
         guiaId,
         ESTADO_ERROR_STOCK,
-        usuarioResponsable,
+        responsable,
         `Inventario no confirmó el egreso de stock: ${err.message}`
       );
 
@@ -724,9 +756,10 @@ export class LogisticaService {
   async registrarEventoTracking(
     guiaId: string,
     estado: string,
-    usuarioResponsable: string = 'M. Pizarro',
+    responsableSesion: ResponsableEvento,
     observacion: string
   ) {
+    const responsable = exigirResponsable(responsableSesion);
     if (!estado || estado.trim() === '') {
       throw new ValidationError('El estado del evento es obligatorio', 400);
     }
@@ -749,7 +782,7 @@ export class LogisticaService {
     return this.repository.registrarEventoTracking(
       guiaId,
       estado.trim(),
-      usuarioResponsable || 'M. Pizarro',
+      responsable,
       observacion ? observacion.trim() : 'Actualización de estado en consola de tracking'
     );
   }
@@ -762,12 +795,13 @@ export class LogisticaService {
   }
 
   /**
-   * Obtiene el detalle de una orden de compra por su ID.
+   * Obtiene el detalle de una orden de compra por su ID. Solo la encuentra si admite recepciones
+   * (EMITIDA o CON_PROBLEMAS): las vistas de Compras no muestran las demás.
    */
   async getCompraById(id: number) {
     const oc = await this.repository.getCompraById(id);
     if (!oc) {
-      throw new ValidationError(`La orden de compra ${id} no existe`, 404);
+      throw new ValidationError(mensajeOcNoRecepcionable(id), 404);
     }
     const [completa] = await this.completarOrdenesCompra([oc]);
     return completa;
@@ -775,8 +809,10 @@ export class LogisticaService {
 
   /**
    * Registra la recepción física en muelle de una Orden de Compra (HU-06).
-   * Aplica la 6ta validación de negocio:
-   * cantidad_danada <= cantidad_recibida <= cantidad_esperada.
+   * Aplica la 6ta validación de negocio contra lo pendiente de la OC (L3 de
+   * docs/integracion-compras.md): cantidad_danada <= cantidad_recibida <= cantidad_pendiente.
+   * La cantidad_esperada que manda el cliente se ignora: se usa la cantidad_pendiente de
+   * compras.v_oc_recepcion_detalle, y es lo que queda como esperado en el acta de esta entrega.
    * Exige receptor real, guía del proveedor y bodega por línea con unidades aptas.
    * Inventario registra primero el ingreso (POST /movimientos/recepcion); si falla no se guarda
    * nada. Luego se guarda el acta en Logística.
@@ -804,30 +840,64 @@ export class LogisticaService {
       throw new ValidationError('El N° de guía del proveedor no puede superar 50 caracteres.', 400);
     }
 
-    // Verificar que la OC exista; el proveedor se toma de la OC
-    const oc = await this.repository.getCompraById(input.id_oc);
+    // Verificar que la OC exista; el proveedor se toma de la OC. Sin respaldo en memoria:
+    // una OC de ejemplo no puede validar una recepción que llega hasta Inventario.
+    let oc;
+    try {
+      oc = await this.repository.getCompraById(input.id_oc, { respaldoEnMemoria: false });
+    } catch (err) {
+      if (!esErrorDeConexion(err)) throw err;
+      throw new ValidationError(
+        `No se pudo leer la orden de compra #${input.id_oc}: la base de datos no responde. ` +
+          'No se registró nada; intente más tarde.',
+        503
+      );
+    }
+    // La vista de Compras solo muestra OC EMITIDA o CON_PROBLEMAS: si no está, no existe o no admite
+    // recepciones (la misma regla que aplica Inventario).
     if (!oc) {
-      throw new ValidationError(`La orden de compra #${input.id_oc} no existe.`, 404);
+      throw new ValidationError(mensajeOcNoRecepcionable(input.id_oc), 404);
     }
     const idProveedor = Number((oc as { id_proveedor?: number }).id_proveedor);
     if (!Number.isInteger(idProveedor) || idProveedor <= 0) {
       throw new ValidationError(`La orden de compra #${input.id_oc} no tiene un proveedor asociado.`, 422);
     }
-
-    if (!(await this.repository.existeEmpleado(idReceptor))) {
-      throw new ValidationError(`El empleado receptor ${idReceptor} no existe en RRHH.`, 422);
+    const detallesOc = (oc as { detalles?: Array<{ id_producto: number; cantidad_pendiente?: number }> }).detalles ?? [];
+    const productosOc = new Set(detallesOc.map((d) => Number(d.id_producto)));
+    const fueraDeOc = input.lineas.find((l) => !productosOc.has(Number(l.id_producto)));
+    if (fueraDeOc) {
+      throw new ValidationError(
+        `El producto ${fueraDeOc.id_producto} no pertenece a la orden de compra #${input.id_oc}.`,
+        409
+      );
     }
 
-    // Validación 6: Evaluar cantidades con la lógica pura de dominio
+    // Misma regla que el selector (GET /receptores): activo y con LOG_RECEPCION o LOG_COORDINADOR
+    await this.operadores.validarReceptor(idReceptor);
+
+    // Validación 6: cantidades contra lo pendiente de la OC, que calcula Compras en la vista
+    // (pendiente = pedida − Σ(recibida − dañada) de todas las recepciones, mínimo 0).
+    //
+    // Dos recepciones simultáneas de la misma OC podrían ver el mismo pendiente y, entre ambas,
+    // superar lo pedido. No se toma pg_advisory_xact_lock(id_oc): Inventario se llama antes de la
+    // transacción que guarda el acta, así que el bloqueo no cubriría todo el proceso. El informe
+    // acepta ese riesgo para el MVP: si pasa, Compras deja la OC en CON_PROBLEMAS ("llegó de más").
+    const saldoPorProducto = new Map<number, number>();
+    for (const d of detallesOc) {
+      const id = Number(d.id_producto);
+      saldoPorProducto.set(id, (saldoPorProducto.get(id) ?? 0) + Number(d.cantidad_pendiente));
+    }
+    let lineas: LineaRecepcionRequest[];
     let resultadoDominio;
     try {
-      resultadoDominio = evaluarRecepcionOc(input.lineas);
+      lineas = validarRecepcionContraPendiente(input.lineas, saldoPorProducto);
+      resultadoDominio = evaluarRecepcionOc(lineas);
     } catch (err: any) {
       throw new ValidationError(err.message || 'Error en las cantidades de recepción.', 422);
     }
 
     // Cada línea con unidades aptas necesita la bodega de Inventario donde entra
-    for (const l of input.lineas) {
+    for (const l of lineas) {
       const aptas = l.cantidad_recibida - l.cantidad_danada;
       const bodega = Number(l.id_bodega);
       if (aptas > 0 && (!Number.isInteger(bodega) || bodega <= 0)) {
@@ -844,7 +914,7 @@ export class LogisticaService {
 
     // 1. Inventario registra el ingreso de las unidades aptas. Si falla, no se guarda nada
     //    y la misma recepción se puede volver a confirmar (Inventario es idempotente por OC + guía).
-    const ingreso = await this.registrarIngresoInventario(input, idProveedor, nroGuia, idReceptor);
+    const ingreso = await this.registrarIngresoInventario({ ...input, lineas }, idProveedor, nroGuia, idReceptor);
 
     const observacionBase = input.observacion?.trim() || `Recepción en muelle ${resultadoDominio.estado_recepcion}`;
     const recepcionData: RecepcionData = {
@@ -856,7 +926,8 @@ export class LogisticaService {
       observacion: ingreso.registrado
         ? `${observacionBase} (ingreso en Inventario: movimiento #${ingreso.id_movimiento_ingreso})`
         : observacionBase,
-      detalles: input.lineas.map((l) => ({
+      // cantidad_esperada = pendiente al momento de recibir: el acta muestra lo esperado en esta entrega
+      detalles: lineas.map((l) => ({
         id_producto: l.id_producto,
         id_bodega: Number(l.id_bodega) > 0 ? Number(l.id_bodega) : null,
         cantidad_esperada: l.cantidad_esperada,
@@ -877,11 +948,20 @@ export class LogisticaService {
           409
         );
       }
-      if (!ingreso.registrado) throw err;
+      // Base caída: problema de disponibilidad (503), el cliente puede reintentar.
+      // Otro error al guardar: error interno (500).
+      const sinBase = esErrorDeConexion(err);
+      if (!ingreso.registrado) {
+        if (!sinBase) throw err;
+        throw new ValidationError(
+          'No se pudo guardar el acta: la base de datos no responde. Vuelva a confirmar la misma recepción más tarde.',
+          503
+        );
+      }
       throw new ValidationError(
         `Inventario registró el ingreso (movimiento #${ingreso.id_movimiento_ingreso}), pero no se pudo guardar el acta: ${err?.message || err}. ` +
           'Vuelva a confirmar la misma recepción: Inventario no duplica el ingreso.',
-        500
+        sinBase ? 503 : 500
       );
     }
 

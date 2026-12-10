@@ -52,7 +52,7 @@ const errorInventario = (statusCode: number, error: string, message: string | st
 const DESPACHO: DespachoInventarioInput = {
   id_despacho: 'GD-52341',
   id_pedido: 10294,
-  id_empleado: 301,
+  id_empleado: 23,
   lineas: [
     { id_producto: 75192, cantidad: 1 },
     { id_producto: 10294, cantidad: 0 },
@@ -60,10 +60,10 @@ const DESPACHO: DespachoInventarioInput = {
 };
 
 const RECEPCION: RecepcionInventarioInput = {
-  id_oc: 8001,
+  id_oc: 1,
   id_proveedor: 4,
-  nro_guia_proveedor: 'GP-8001-1',
-  id_empleado: 304,
+  nro_guia_proveedor: 'GP-OC1-1',
+  id_empleado: 24,
   lineas: [{ id_producto: 75192, id_bodega: 1, cantidad: 9 }],
 };
 

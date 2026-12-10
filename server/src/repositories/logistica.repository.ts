@@ -1,4 +1,5 @@
 import { prisma } from '../lib/prisma.js';
+import { obtenerClienteRrhh, RrhhError, type ClienteRrhh, type EmpleadoSeleccionable } from '../integrations/rrhh/index.js';
 import { EstadoOT, Prisma } from '@prisma/client';
 import {
   mockOts,
@@ -20,6 +21,15 @@ export interface FiltrosTracking {
   busqueda?: string;
 }
 
+/**
+ * Quién registra una acción de la bitácora: siempre el usuario autenticado (req.usuario), nunca el body.
+ * El nombre va a log_evento_tracking.usuario_responsable (texto que leen otros módulos).
+ */
+export interface ResponsableEvento {
+  id_empleado: number;
+  nombre: string;
+}
+
 export interface EmisionGuiaData {
   guia_id: string;
   ot_id: string;
@@ -32,7 +42,8 @@ export interface EmisionGuiaData {
   peso_volumetrico_total_kg: number;
   costo_envio: number;
   estado_inicial: string;
-  usuario_responsable: string;
+  /** Usuario autenticado que emite la guía: responsable del evento inicial de la bitácora */
+  responsable: ResponsableEvento;
   bultos: Array<{
     largo_cm: number;
     alto_cm: number;
@@ -44,9 +55,10 @@ export interface EmisionGuiaData {
 
 /**
  * true si Prisma no pudo llegar a la base (servidor caído, URL mala). Solo en ese caso
- * se usan los datos en memoria; cualquier otro error (FK, UNIQUE, datos) se propaga.
+ * las lecturas usan los datos en memoria; cualquier otro error (FK, UNIQUE, datos) se propaga.
+ * Las escrituras nunca usan memoria: el servicio usa esta función para responder 503.
  */
-function esErrorDeConexion(err: unknown): boolean {
+export function esErrorDeConexion(err: unknown): boolean {
   if (err instanceof Prisma.PrismaClientInitializationError) return true;
   const code = (err as { code?: string } | null)?.code;
   return typeof code === 'string' && ['P1000', 'P1001', 'P1002', 'P1003', 'P1017'].includes(code);
@@ -81,19 +93,122 @@ export interface RecepcionData {
   detalles: RecepcionItemData[];
 }
 
-/** Empleados de prueba de RRHH, para trabajar sin base de datos */
+/** Respaldo cuando la BD no responde: el empleado real #23 (LOG_DESPACHO), tal como aparece en rrhh.empleado */
 const EMPLEADOS_FALLBACK = [
-  { id_empleado: 301, nombre: 'Carlos Gómez', cargo: 'Operador de Bodega Central' },
-  { id_empleado: 302, nombre: 'Juan Tapia', cargo: 'Operador de Picking Zona Norte' },
-  { id_empleado: 303, nombre: 'Loreto Silva', cargo: 'Operadora de Bodega Packing' },
-  { id_empleado: 304, nombre: 'Esteban Paredes', cargo: 'Operador de Recepción y Despacho' },
+  { id_empleado: 23, nombre: 'Maximo Sazo', cargo: 'Sin cargo vigente' },
 ];
 
+/**
+ * Estados de OC que admiten recepciones. Son los únicos que muestran las vistas de Compras
+ * (compras.v_oc_recepcion*), y la misma regla que aplica Inventario en POST /movimientos/recepcion.
+ */
+export const ESTADOS_OC_RECEPCIONABLES = ['EMITIDA', 'CON_PROBLEMAS'] as const;
+
+/**
+ * Línea de una OC: una por producto (si Compras lo repite, se suman). El saldo lo calcula Compras
+ * sumando todas las recepciones de la OC: apta = recibida − dañada; pendiente = max(esperada − apta, 0).
+ */
+export interface LineaOrdenCompraCompras {
+  id: number;
+  id_oc: number;
+  id_producto: number;
+  /** Unidades pedidas */
+  cantidad_esperada: number;
+  /** Σ recibidas en todas las recepciones de la OC */
+  cantidad_recibida: number;
+  /** Σ dañadas en todas las recepciones de la OC */
+  cantidad_danada: number;
+  /** recibida − dañada: lo que ya entró a Inventario */
+  cantidad_apta: number;
+  /** Lo que falta recibir: tope de cantidad_recibida en la próxima recepción */
+  cantidad_pendiente: number;
+}
+
+/** OC de Compras con sus líneas, en la forma que usan el servicio y el cliente */
+export interface OrdenCompraCompras {
+  id_oc: number;
+  /** OC-AAAA-NNNNN: el número que trae la guía del proveedor */
+  folio: string;
+  id_proveedor: number;
+  proveedor: string | null;
+  /** RUT del proveedor (76123456-0) */
+  rut_nit: string | null;
+  estado: string;
+  fecha_emision: Date | null;
+  /** Día comprometido por el proveedor (YYYY-MM-DD, sin hora); null si la OC no lo indica */
+  fecha_entrega_esperada: string | null;
+  /** Día (hora de Chile, YYYY-MM-DD) de la última recepción; null si todavía no hay ninguna */
+  fecha_ultima_recepcion: string | null;
+  detalles: LineaOrdenCompraCompras[];
+}
+
+/*
+ * Maestros de otros módulos: rrhh.empleado (RRHH) y las vistas de Compras.
+ * Logística solo los lee: siempre SELECT con Prisma.sql y valores como parámetros.
+ * rrhh.* se lee únicamente a través del adaptador integrations/rrhh (ver this.rrhh).
+ * Nunca se escribe en esos esquemas (el estado de la OC lo mantiene Compras).
+ */
+
+/**
+ * OC que admiten recepción, desde las vistas de Compras (docs/integracion-compras.md §4):
+ * compras.v_oc_recepcion (una fila por OC, solo EMITIDA o CON_PROBLEMAS) y
+ * compras.v_oc_recepcion_detalle (una fila por producto, con su saldo).
+ * fecha_entrega_esperada y fecha_ultima_recepcion son date: se leen como texto (YYYY-MM-DD) para
+ * que el día no se corra al pasar por UTC ni por la zona horaria del navegador.
+ */
+const SQL_OC_COMPRAS = Prisma.sql`
+  SELECT oc.id_oc,
+         oc.folio,
+         oc.id_proveedor,
+         oc.proveedor,
+         oc.rut_nit,
+         oc.estado::text AS estado,
+         oc.fecha_emision,
+         oc.fecha_entrega_esperada::text AS fecha_entrega_esperada,
+         oc.fecha_ultima_recepcion::text AS fecha_ultima_recepcion,
+         COALESCE(det.detalles, '[]'::json) AS detalles
+  FROM compras.v_oc_recepcion oc
+  LEFT JOIN LATERAL (
+    SELECT json_agg(
+             json_build_object(
+               'id', d.id,
+               'id_oc', d.id_oc,
+               'id_producto', d.id_producto,
+               'cantidad_esperada', d.cantidad_esperada,
+               'cantidad_recibida', d.cantidad_recibida,
+               'cantidad_danada', d.cantidad_danada,
+               'cantidad_apta', d.cantidad_apta,
+               'cantidad_pendiente', d.cantidad_pendiente
+             ) ORDER BY d.id_producto
+           ) AS detalles
+    FROM compras.v_oc_recepcion_detalle d
+    WHERE d.id_oc = oc.id_oc
+  ) det ON true`;
+
+/**
+ * Error de conexión con la BD, también cuando llega envuelto por el adaptador de RRHH
+ * (RrhhError conserva el error original de Prisma en `cause`).
+ */
+function esErrorDeConexionRrhh(err: unknown): boolean {
+  return esErrorDeConexion(err instanceof RrhhError ? err.cause : err);
+}
+
 export class LogisticaRepository {
+  /**
+   * Lecturas de rrhh.empleado: siempre a través del adaptador (integrations/rrhh), que respeta RRHH_MODO.
+   * Se resuelve en el primer uso para que ya esté cargado el .env.
+   */
+  constructor(private readonly clienteRrhh?: ClienteRrhh) {}
+
+  private get rrhh(): ClienteRrhh {
+    return this.clienteRrhh ?? obtenerClienteRrhh();
+  }
+
   private fallbackOts = [...mockOts];
   private fallbackGuias = [...mockGuias];
   private fallbackIncidencias: Array<{ id: number; guia_id: string; tipo: string; fecha_registro: Date; descripcion: string; evento_tracking_id: number; id_caso_postventa: number | null; resuelta: boolean }> = [];
   private fallbackCompras = [...mockComprasOc];
+  /** Solo para lecturas sin base (historial, guía repetida): las actas nunca se guardan en memoria */
   private fallbackRecepciones = [...mockRecepciones];
 
   // Caches en memoria para acelerar cotizaciones y navegación
@@ -174,9 +289,11 @@ export class LogisticaRepository {
   /**
    * Obtiene la lista de órdenes de trabajo disponibles (picking) con datos de cliente y dirección.
    */
+  /** OT que todavía no tienen guía (un pedido se despacha en una sola guía). */
   async getPedidosPendientes() {
     try {
       return await prisma.log_ot_picking.findMany({
+        where: { guias: { none: {} } },
         include: {
           direccion: {
             include: {
@@ -203,7 +320,8 @@ export class LogisticaRepository {
       });
     } catch (err) {
       // Fallback si la BD no está corriendo en el host local
-      return this.fallbackOts;
+      const conGuia = new Set(this.fallbackGuias.map((g: any) => g.ot_id));
+      return this.fallbackOts.filter((ot) => !conGuia.has(ot.id));
     }
   }
 
@@ -518,7 +636,8 @@ export class LogisticaRepository {
           data: {
             guia_id: data.guia_id,
             estado: data.estado_inicial,
-            usuario_responsable: data.usuario_responsable,
+            usuario_responsable: data.responsable.nombre,
+            id_empleado_responsable: data.responsable.id_empleado,
             observacion: `Guía creada para OT ${data.ot_id} con tracking ${data.num_seguimiento}. Esperando que Inventario confirme el egreso de stock.`,
           },
         });
@@ -563,7 +682,8 @@ export class LogisticaRepository {
             guia_id: data.guia_id,
             estado: data.estado_inicial,
             fecha_hora: new Date().toISOString(),
-            usuario_responsable: data.usuario_responsable,
+            usuario_responsable: data.responsable.nombre,
+            id_empleado_responsable: data.responsable.id_empleado,
             observacion: `Guía creada para OT ${data.ot_id} con tracking ${data.num_seguimiento}. Esperando que Inventario confirme el egreso de stock.`,
           },
         ],
@@ -737,17 +857,18 @@ export class LogisticaRepository {
   async registrarEventoTracking(
     guia_id: string,
     estado: string,
-    usuario_responsable: string,
+    responsable: ResponsableEvento,
     observacion: string
   ) {
     try {
       return await prisma.$transaction(async (tx: any) => {
-        // 1. Insertar nuevo evento
+        // 1. Insertar nuevo evento (nombre e id_empleado de quien lo registra)
         const nuevoEvento = await tx.log_evento_tracking.create({
           data: {
             guia_id,
             estado,
-            usuario_responsable,
+            usuario_responsable: responsable.nombre,
+            id_empleado_responsable: responsable.id_empleado,
             observacion,
           },
         });
@@ -788,7 +909,8 @@ export class LogisticaRepository {
         guia_id,
         estado,
         fecha_hora: new Date().toISOString(),
-        usuario_responsable: usuario_responsable || 'M. Pizarro',
+        usuario_responsable: responsable.nombre,
+        id_empleado_responsable: responsable.id_empleado,
         observacion,
       };
 
@@ -801,19 +923,16 @@ export class LogisticaRepository {
   }
 
   /**
-   * Obtiene la lista de órdenes de compra pendientes o en proceso de recepción en muelle.
+   * OC de Compras que admiten recepción en muelle (EMITIDA o CON_PROBLEMAS), más recientes primero.
+   * SKU, nombre y peso de cada línea los completa el servicio desde Inventario.
    */
-  async getComprasPendientes() {
+  async getComprasPendientes(): Promise<OrdenCompraCompras[]> {
     try {
-      const ocs = await prisma.comprasOc.findMany({
-        include: {
-          detalles: true,
-        },
-        orderBy: { id_oc: 'desc' },
-      });
-
-      // SKU, nombre y peso de cada línea los completa el servicio desde Inventario
-      return ocs;
+      const estados = [...ESTADOS_OC_RECEPCIONABLES];
+      return await prisma.$queryRaw<OrdenCompraCompras[]>(Prisma.sql`
+        ${SQL_OC_COMPRAS}
+        WHERE oc.estado::text IN (${Prisma.join(estados)})
+        ORDER BY oc.id_oc DESC`);
     } catch (err) {
       if (!esErrorDeConexion(err)) throw err;
       return this.fallbackCompras;
@@ -821,37 +940,45 @@ export class LogisticaRepository {
   }
 
   /**
-   * Obtiene una orden de compra específica por su ID (null si no existe).
+   * Una OC de Compras por su ID, solo si admite recepciones: la vista no muestra las OC
+   * en otros estados (COMPLETADA, CANCELADA, BORRADOR), así que para ellas responde null.
+   * Sin base responde con las OC de ejemplo en memoria, salvo con `respaldoEnMemoria: false`:
+   * así la lee la recepción en muelle, que no puede validar contra una OC de ejemplo.
    */
-  async getCompraById(id_oc: number) {
+  async getCompraById(
+    id_oc: number,
+    { respaldoEnMemoria = true }: { respaldoEnMemoria?: boolean } = {}
+  ): Promise<OrdenCompraCompras | null> {
     try {
-      return await prisma.comprasOc.findUnique({
-        where: { id_oc },
-        include: { detalles: true },
-      });
+      const filas = await prisma.$queryRaw<OrdenCompraCompras[]>(Prisma.sql`
+        ${SQL_OC_COMPRAS}
+        WHERE oc.id_oc = ${id_oc}`);
+      return filas[0] ?? null;
     } catch (err) {
-      if (!esErrorDeConexion(err)) throw err;
+      if (!respaldoEnMemoria || !esErrorDeConexion(err)) throw err;
       return this.fallbackCompras.find((c) => c.id_oc === id_oc) || null;
     }
   }
 
   /**
-   * Empleados (por ahora la tabla de prueba de RRHH) para elegir al receptor en muelle.
+   * Empleados activos de RRHH (rrhh.empleado) para elegir al receptor en muelle.
+   * Primero los de Logística (rol LOG_* o cargo de Logística), después el resto.
    */
-  async getEmpleados() {
+  async getEmpleados(): Promise<EmpleadoSeleccionable[]> {
     try {
-      return await prisma.rrhhEmpleado.findMany({ orderBy: { id_empleado: 'asc' } });
+      return await this.rrhh.listarEmpleadosSeleccionables();
     } catch (err) {
-      if (!esErrorDeConexion(err)) throw err;
+      if (!esErrorDeConexionRrhh(err)) throw err;
       return EMPLEADOS_FALLBACK;
     }
   }
 
+  /** true si el empleado existe en rrhh.empleado y está activo */
   async existeEmpleado(idEmpleado: number): Promise<boolean> {
     try {
-      return (await prisma.rrhhEmpleado.count({ where: { id_empleado: idEmpleado } })) > 0;
+      return await this.rrhh.estaActivo(idEmpleado);
     } catch (err) {
-      if (!esErrorDeConexion(err)) throw err;
+      if (!esErrorDeConexionRrhh(err)) throw err;
       return EMPLEADOS_FALLBACK.some((e) => e.id_empleado === idEmpleado);
     }
   }
@@ -876,100 +1003,99 @@ export class LogisticaRepository {
    * Registra el acta de recepción en muelle en una transacción atómica:
    * 1. Inserta `log_recepcion` (con proveedor y guía del proveedor)
    * 2. Inserta `log_recepcion_detalle` con conteo de unidades recibidas vs dañadas y bodega
-   * 3. Actualiza el estado de la Orden de Compra
    * El ingreso de stock lo registra Inventario por API antes de esta transacción.
+   * El estado de la OC no se toca: compras.compras_oc es de Compras.
    */
   async registrarRecepcionTransaccional(data: RecepcionData) {
-    try {
-      return await prisma.$transaction(async (tx: any) => {
-        // 1. Crear acta de recepción
-        const recepcionCreada = await tx.log_recepcion.create({
-          data: {
-            id_oc: data.id_oc,
-            id_proveedor: data.id_proveedor,
-            nro_guia_proveedor: data.nro_guia_proveedor,
-            id_empleado_receptor: data.id_empleado_receptor,
-            estado: data.estado,
-            observacion: data.observacion || 'Recepción en muelle conforme',
-          },
-        });
-
-        // 2. Crear líneas de recepción
-        for (const det of data.detalles) {
-          await tx.log_recepcion_detalle.create({
-            data: {
-              recepcion_id: recepcionCreada.id,
-              id_producto: det.id_producto,
-              id_bodega: det.id_bodega,
-              cantidad_esperada: det.cantidad_esperada,
-              cantidad_recibida: det.cantidad_recibida,
-              cantidad_danada: det.cantidad_danada,
-              motivo_dano: det.motivo_dano || null,
-            },
-          });
-        }
-
-        // 3. Actualizar estado de la Orden de Compra
-        await tx.comprasOc.update({
-          where: { id_oc: data.id_oc },
-          data: {
-            estado: data.estado === 'CONFORME' ? 'RECIBIDA' : 'PARCIAL',
-          },
-        });
-
-        // Retornar la recepción con sus líneas
-        return tx.log_recepcion.findUnique({
-          where: { id: recepcionCreada.id },
-          include: { detalles: true },
-        });
+    // Sin respaldo en memoria: si la base no responde el error se propaga y el servicio pide
+    // reintentar (Inventario ya registró el ingreso y no lo duplica). Un acta en memoria
+    // no la vería Compras y se perdería al reiniciar el servidor.
+    return prisma.$transaction(async (tx: any) => {
+      // 1. Crear acta de recepción
+      const recepcionCreada = await tx.log_recepcion.create({
+        data: {
+          id_oc: data.id_oc,
+          id_proveedor: data.id_proveedor,
+          nro_guia_proveedor: data.nro_guia_proveedor,
+          id_empleado_receptor: data.id_empleado_receptor,
+          estado: data.estado,
+          observacion: data.observacion || 'Recepción en muelle conforme',
+        },
       });
-    } catch (err) {
-      // Solo sin base de datos se trabaja en memoria; un error de datos (FK, UNIQUE) se propaga.
-      if (!esErrorDeConexion(err)) throw err;
 
-      // Fallback en memoria si la BD no está disponible
-      const nuevaRecepcion = {
-        id: this.fallbackRecepciones.length + 1,
-        id_oc: data.id_oc,
-        id_proveedor: data.id_proveedor,
-        nro_guia_proveedor: data.nro_guia_proveedor,
-        id_empleado_receptor: data.id_empleado_receptor,
-        nombre_empleado: 'P. Pérez (Operador Bodega)',
-        fecha_recepcion: new Date().toISOString(),
-        estado: data.estado,
-        observacion: data.observacion || 'Recepción en muelle registrada en fallback',
-        detalles: data.detalles.map((d, idx) => ({
-          id: Date.now() + idx,
-          recepcion_id: this.fallbackRecepciones.length + 1,
-          ...d,
-        })),
-      };
-
-      this.fallbackRecepciones.unshift(nuevaRecepcion);
-
-      // Actualizar estado en fallback compras
-      const oc = this.fallbackCompras.find((c) => c.id_oc === data.id_oc);
-      if (oc) {
-        oc.estado = data.estado === 'CONFORME' ? 'RECIBIDA' : 'PARCIAL';
+      // 2. Crear líneas de recepción
+      for (const det of data.detalles) {
+        await tx.log_recepcion_detalle.create({
+          data: {
+            recepcion_id: recepcionCreada.id,
+            id_producto: det.id_producto,
+            id_bodega: det.id_bodega,
+            cantidad_esperada: det.cantidad_esperada,
+            cantidad_recibida: det.cantidad_recibida,
+            cantidad_danada: det.cantidad_danada,
+            motivo_dano: det.motivo_dano || null,
+          },
+        });
       }
 
-      return nuevaRecepcion;
-    }
+      // Retornar la recepción con sus líneas
+      return tx.log_recepcion.findUnique({
+        where: { id: recepcionCreada.id },
+        include: { detalles: true },
+      });
+    });
   }
 
   /**
    * Consulta el historial de recepciones realizadas en muelle.
    */
   async getHistorialRecepciones() {
+    let recepciones;
     try {
-      return await prisma.log_recepcion.findMany({
+      recepciones = await prisma.log_recepcion.findMany({
         include: {
           detalles: true,
         },
         orderBy: { fecha_recepcion: 'desc' },
       });
     } catch (err) {
+      if (!esErrorDeConexion(err)) throw err;
       return this.fallbackRecepciones;
     }
+    const nombres = await this.getNombresMaestros(
+      recepciones.map((r) => r.id_empleado_receptor),
+      recepciones.map((r) => r.id_proveedor).filter((id): id is number => id !== null)
+    );
+    return recepciones.map((r) => ({
+      ...r,
+      nombre_empleado: nombres.empleados.get(r.id_empleado_receptor) ?? null,
+      proveedor: r.id_proveedor !== null ? nombres.proveedores.get(r.id_proveedor) ?? null : null,
+    }));
+  }
+
+  /**
+   * Nombres de empleados (rrhh.empleado) y proveedores (compras.compras_proveedor) para mostrar.
+   * Si el maestro no está disponible se devuelven vacíos: el historial se muestra igual, sin nombres.
+   */
+  private async getNombresMaestros(idsEmpleado: number[], idsProveedor: number[]) {
+    const empleados = new Map<number, string>();
+    const proveedores = new Map<number, string>();
+    const unicosEmp = [...new Set(idsEmpleado)];
+    const unicosProv = [...new Set(idsProveedor)];
+    try {
+      if (unicosEmp.length > 0) {
+        (await this.rrhh.nombresEmpleados(unicosEmp)).forEach((nombre, id) => empleados.set(id, nombre));
+      }
+      if (unicosProv.length > 0) {
+        const filas = await prisma.$queryRaw<Array<{ id: number; nombre: string }>>(Prisma.sql`
+          SELECT p.id_proveedor AS id, p.razon_social::text AS nombre
+          FROM compras.compras_proveedor p
+          WHERE p.id_proveedor IN (${Prisma.join(unicosProv)})`);
+        filas.forEach((f) => proveedores.set(f.id, f.nombre));
+      }
+    } catch (err) {
+      console.warn('[WARN] No se pudieron leer nombres de RRHH o Compras:', (err as Error).message);
+    }
+    return { empleados, proveedores };
   }
 }

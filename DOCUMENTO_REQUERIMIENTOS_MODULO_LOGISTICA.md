@@ -140,8 +140,10 @@ sequenceDiagram
 
 ## Compras <-> Logística: Recepción Física de Mercadería de Proveedores
 
+> **Integración solo por lectura de base de datos.** No hay API REST entre Compras y Logística. Logística lee las vistas `compras.v_oc_recepcion` (una fila por OC) y `compras.v_oc_recepcion_detalle` (una fila por producto, con la cantidad que falta recibir), y nunca escribe en el schema `compras`. Compras lee las actas de `logistica.log_recepcion` y `log_recepcion_detalle`, y con ellas actualiza el estado de la OC. Detalle del contrato en `docs/integracion-compras.md`.
+
 ### Output *(lo que Compras le entrega a Logística / lo que Logística necesita recibir)*:
-* **Orden de Compra formal emitida y autorizada** *(Tabla: `compras.compras_oc.id_oc`, `compras_oc.folio`, `compras_oc.estado = 'EMITIDA' / 'APROBADA'`)*
+* **Orden de Compra formal emitida y autorizada** *(Tabla: `compras.compras_oc.id_oc`, `compras_oc.folio`, `compras_oc.estado = 'EMITIDA' / 'CON_PROBLEMAS'`)*. Los estados de una OC son `BORRADOR`, `EMITIDA`, `COMPLETADA`, `CON_PROBLEMAS` y `CANCELADA`, pero las vistas solo muestran a Logística las `EMITIDA` y las `CON_PROBLEMAS` (llegó incompleta o con daños, y todavía puede llegar el resto)
 * **Identificación del proveedor del embarque** *(Tabla: `compras.compras_proveedor.id_proveedor`, `compras_proveedor.razon_social`, `compras_proveedor.rut_nit`)*
 * **Líneas de sets LEGO y cantidades esperadas** *(Tabla: `compras.compras_detalle.id_producto`, `compras_detalle.cantidad`, `compras_detalle.precio_unitario`)*
 * **Fecha comprometida de llegada del camión** *(Tabla: `compras.compras_oc.fecha_entrega_esperada`)*
@@ -152,8 +154,9 @@ sequenceDiagram
 * **Acta de recepción física contrastada en muelle** *(Tabla: `log_recepcion.id`, `log_recepcion.id_oc`, `log_recepcion.id_proveedor`, `log_recepcion.nro_guia_proveedor`, `log_recepcion.fecha_recepcion`). Cada guía del proveedor se registra una sola vez por OC*
 * **Cantidades efectivamente recibidas por producto** *(Tabla: `log_recepcion_detalle.cantidad_recibida`)*
 * **Registro de unidades dañadas, aplastadas o rotas** *(Tabla: `log_recepcion_detalle.cantidad_danada`, `log_recepcion_detalle.motivo_dano`)*
-* **Estado de cumplimiento de la OC** *(Tabla: `log_recepcion.estado`: `'COMPLETA'`, `'PARCIAL_CON_FALTANTE'`, `'RECHAZADA_POR_DANO'`)*
-* **Fecha de recepción real para cálculo del indicador OTIF** *(Tabla: `compras.compras_oc.fecha_recepcion_real`)*
+* **Estado de la entrega** *(Tabla: `log_recepcion.estado`: `'CONFORME'`, `'CON_OBSERVACIONES'`, `'PARCIAL'`)*. Describe **una entrega** (un acta), no la OC: `PARCIAL` si llegó menos de lo esperado en alguna línea, `CON_OBSERVACIONES` si llegó completa pero con unidades dañadas, y `CONFORME` en otro caso. El estado de la OC (`EMITIDA`, `CON_PROBLEMAS`, `COMPLETADA`) lo calcula y lo cambia Compras a partir de todas sus actas
+* **Las actas de recepción no se anulan.** Una vez registrada, el acta queda vigente. Si algún día se agrega una anulación, Logística avisará a Compras qué valor de `log_recepcion.estado` usará, para que Compras ignore esas actas
+* **Fecha de recepción real para cálculo del indicador OTIF** *(Tabla: `compras.compras_oc.fecha_recepcion_real`)*. Logística no la escribe: la calcula Compras a partir de `log_recepcion.fecha_recepcion` de las actas de la OC
 
 > *(Adjuntar BPM de Logística: `ERP Logistica y transporte.pdf` — Figura 9: "Flujo de entrada y recepción contrastada contra compras_oc").*
 
@@ -163,11 +166,12 @@ sequenceDiagram
     participant Compras as compras (Adquisiciones)
     participant Logistica as logistica (Muelle Recepción)
 
-    Compras->>Logistica: Output Compras: compras_oc (id_oc, proveedor, líneas esperadas, fecha)
+    Logistica->>Compras: Lee vistas v_oc_recepcion / v_oc_recepcion_detalle (OC EMITIDA o CON_PROBLEMAS, cantidad pendiente)
     Note over Logistica: Llega transporte a muelle, operador descarga y cuenta cajas LEGO
     Note over Logistica: Verifica cajas aplastadas o sellos rotos (cantidad_danada)
-    Logistica-->>Compras: Input Compras: log_recepcion (cant_recibida, cant_danada, estado, fecha_real)
-    Note over Compras: Compras evalúa cumplimiento del proveedor (KPI OTIF)
+    Note over Logistica: Registra el acta en log_recepcion / log_recepcion_detalle (cant_recibida, cant_danada, estado de la entrega)
+    Compras->>Logistica: Lee log_recepcion / log_recepcion_detalle
+    Note over Compras: Actualiza estado de la OC y fecha_recepcion_real, y evalúa cumplimiento del proveedor (KPI OTIF)
 ```
 
 ---
@@ -306,7 +310,7 @@ sequenceDiagram
 |---|---|---|---|---|
 | **Ventas** | `ecommerce_ventas` | Pedido confirmado (`id_pedido`, `estado = 'pagada'`), Cliente, Dirección, Sets LEGO solicitados | N° Seguimiento (`num_seguimiento`), fecha entrega estimada, estado actual (`'Preparado'`, `'En tránsito'`, `'Entregado'`) | Consultas directas SQL / Triggers PL/pgSQL |
 | **Inventario** | `inventario` | Catálogo de sets LEGO (`inv_producto`), stock por bodega (`inv_stock_bodega`), ubicación racks | Registro de salida de stock (`inv_mov` tipo `'SALIDA'`) por despacho, y de entrada (`'ENTRADA'`) por recepción | Transacción atómica Prisma ACID |
-| **Compras** | `compras` | Orden de Compra autorizada (`compras_oc`), proveedor y cantidades esperadas | Acta de recepción en muelle (`log_recepcion`), conteo de unidades aptas vs dañadas, fecha real (OTIF) | REST API / Vistas de muelle |
+| **Compras** | `compras` | OC `EMITIDA` o `CON_PROBLEMAS`, proveedor y cantidades pendientes (vistas `v_oc_recepcion` y `v_oc_recepcion_detalle`) | Acta de recepción en muelle (`log_recepcion`, `log_recepcion_detalle`): unidades recibidas y dañadas, estado de la entrega y fecha de recepción. Compras calcula con ellas el estado de la OC y `fecha_recepcion_real` (OTIF) | Solo lectura de BD: Logística lee las vistas de Compras y Compras lee `log_recepcion`. Sin REST |
 | **Postventa** | `postventa` | Casos de reclamo aprobados, autorizaciones de cambio o devolución | Alerta de entrega fallida (`'Entrega Fallida'`), registro de incidencia (`log_incidencia`), bitácora de intentos | Eventos / Inserción en tabla de integración |
 | **RRHH** | `rrhh` | Empleados activos (`rrhh.empleado`), usuarios (`rrhh.usuario`) y roles RBAC (`rrhh.rol`) | Operador asignado a OT de picking, receptor en muelle, responsable en bitácora de tracking | Middleware de autenticación / RBAC |
 | **Finanzas** | `finanzas` | Aprobación de pago (CxP) y comprobante de egreso bancario | Costo de flete cotizado y congelado (`costo_envio`), transportista a pagar, comprobante de entrega conforme | Vistas SQL contables / Batch mensual |

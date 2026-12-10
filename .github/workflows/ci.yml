@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-y-build:
+    name: Tests y build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+            client/package-lock.json
+
+      # El proyecto no usa workspaces: cada carpeta tiene su propio lockfile
+      - name: Instalar dependencias (raíz)
+        run: npm ci
+
+      - name: Instalar dependencias (server)
+        run: npm ci
+        working-directory: server
+
+      - name: Instalar dependencias (client)
+        run: npm ci
+        working-directory: client
+
+      # Genera el cliente en node_modules/.prisma y en server/node_modules/.prisma (no necesita BD)
+      - name: Generar Prisma Client
+        run: npx prisma generate
+
+      # Los tests usan repositorios y clientes simulados: no requieren DATABASE_URL
+      - name: Tests
+        run: npm test
+
+      - name: Build del cliente
+        run: npm --prefix client run build

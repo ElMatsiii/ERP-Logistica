@@ -132,8 +132,8 @@ export const mockOts: any[] = [
   {
     id: 'OT-4091',
     id_pedido: 10294,
-    id_operador: 301,
-    nombre_operador: 'Carlos Gómez (Bodega Central)',
+    id_operador: 23,
+    nombre_operador: 'Maximo Sazo',
     estado: 'CERRADO',
     cliente_id: 1001,
     cliente_nombre: 'Martín Almeyda',
@@ -148,8 +148,8 @@ export const mockOts: any[] = [
   {
     id: 'OT-4092',
     id_pedido: 10295,
-    id_operador: 302,
-    nombre_operador: 'Juan Tapia (Picking Zona Norte)',
+    id_operador: 23,
+    nombre_operador: 'Maximo Sazo',
     estado: 'CERRADO',
     cliente_id: 1002,
     cliente_nombre: 'Constanza Valenzuela',
@@ -165,8 +165,8 @@ export const mockOts: any[] = [
   {
     id: 'OT-4093',
     id_pedido: 10296,
-    id_operador: 301,
-    nombre_operador: 'Carlos Gómez (Bodega Central)',
+    id_operador: 23,
+    nombre_operador: 'Maximo Sazo',
     estado: 'CERRADO',
     cliente_id: 1003,
     cliente_nombre: 'Felipe Quiroz',
@@ -181,8 +181,8 @@ export const mockOts: any[] = [
   {
     id: 'OT-4094',
     id_pedido: 10297,
-    id_operador: 303,
-    nombre_operador: 'Loreto Silva (Bodega Packing)',
+    id_operador: 23,
+    nombre_operador: 'Maximo Sazo',
     estado: 'CERRADO',
     cliente_id: 1005,
     cliente_nombre: 'Rodrigo Saavedra',
@@ -197,8 +197,8 @@ export const mockOts: any[] = [
   {
     id: 'OT-4097',
     id_pedido: 10300,
-    id_operador: 301,
-    nombre_operador: 'Carlos Gómez (Bodega Central)',
+    id_operador: 23,
+    nombre_operador: 'Maximo Sazo',
     estado: 'PENDIENTE',
     cliente_id: 1004,
     cliente_nombre: 'Bárbara Henríquez',
@@ -213,8 +213,8 @@ export const mockOts: any[] = [
   {
     id: 'OT-4098',
     id_pedido: 10301,
-    id_operador: 302,
-    nombre_operador: 'Juan Tapia (Picking Zona Norte)',
+    id_operador: 23,
+    nombre_operador: 'Maximo Sazo',
     estado: 'PARCIAL',
     cliente_id: 1006,
     cliente_nombre: 'Camila Montecinos',
@@ -229,8 +229,8 @@ export const mockOts: any[] = [
   {
     id: 'OT-4101',
     id_pedido: 10304,
-    id_operador: 301,
-    nombre_operador: 'Carlos Gómez (Bodega Central)',
+    id_operador: 23,
+    nombre_operador: 'Maximo Sazo',
     estado: 'CERRADO',
     cliente_id: 1011,
     cliente_nombre: 'Gastón Araya (Comuna Sin Cobertura)',
@@ -264,7 +264,7 @@ export const mockGuias: any[] = [
     direccion: mockDirecciones[0],
     bultos: [{ id: 1, largo_cm: 53, alto_cm: 46, ancho_cm: 38, peso_real_kg: 13.2, peso_volumetrico_kg: 18.53 }],
     eventos: [
-      { id: 1, guia_id: 'GD-52301', estado: 'Preparado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 4).toISOString(), usuario_responsable: 'M. Pizarro', observacion: 'Bulto embalado con sello de seguridad LEGO' },
+      { id: 1, guia_id: 'GD-52301', estado: 'Preparado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 4).toISOString(), usuario_responsable: 'Maximo Sazo', observacion: 'Bulto embalado con sello de seguridad LEGO' },
       { id: 2, guia_id: 'GD-52301', estado: 'Despachado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 3.8).toISOString(), usuario_responsable: 'C. Gómez', observacion: 'Entregado a móvil Chilexpress ruta Norte' },
       { id: 3, guia_id: 'GD-52301', estado: 'En tránsito', fecha_hora: new Date(Date.now() - 3600000 * 24 * 3.2).toISOString(), usuario_responsable: 'Chilexpress HUB', observacion: 'Arribo a centro de distribución La Serena' },
       { id: 4, guia_id: 'GD-52301', estado: 'Entregado conforme', fecha_hora: new Date(Date.now() - 3600000 * 24 * 2.8).toISOString(), usuario_responsable: 'Conductor Chilexpress', observacion: 'Recibido por conserjería edificio, firma conforme' },
@@ -289,7 +289,7 @@ export const mockGuias: any[] = [
     direccion: mockDirecciones[1],
     bultos: [{ id: 2, largo_cm: 48, alto_cm: 37.8, ancho_cm: 18, peso_real_kg: 4.9, peso_volumetrico_kg: 7.45 }],
     eventos: [
-      { id: 5, guia_id: 'GD-52302', estado: 'Preparado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 3.5).toISOString(), usuario_responsable: 'M. Pizarro', observacion: 'Emisión de guía y verificación de contenido' },
+      { id: 5, guia_id: 'GD-52302', estado: 'Preparado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 3.5).toISOString(), usuario_responsable: 'Maximo Sazo', observacion: 'Emisión de guía y verificación de contenido' },
       { id: 6, guia_id: 'GD-52302', estado: 'Despachado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 3.1).toISOString(), usuario_responsable: 'J. Tapia', observacion: 'Carga retirada por móvil' },
       { id: 7, guia_id: 'GD-52302', estado: 'En tránsito', fecha_hora: new Date(Date.now() - 3600000 * 24 * 2.5).toISOString(), usuario_responsable: 'Chilexpress HUB', observacion: 'En reparto hacia domicilio en Coquimbo' },
       { id: 8, guia_id: 'GD-52302', estado: 'Entrega Fallida', fecha_hora: new Date(Date.now() - 3600000 * 24 * 2.1).toISOString(), usuario_responsable: 'Conductor Chilexpress', observacion: 'Primer intento fallido: Domicilio cerrado sin moradores' },
@@ -314,7 +314,7 @@ export const mockGuias: any[] = [
     direccion: mockDirecciones[2],
     bultos: [{ id: 3, largo_cm: 58.2, alto_cm: 48, ancho_cm: 17, peso_real_kg: 5.6, peso_volumetrico_kg: 11.87 }],
     eventos: [
-      { id: 9, guia_id: 'GD-52303', estado: 'Preparado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 2.8).toISOString(), usuario_responsable: 'M. Pizarro', observacion: 'Bulto con protección de esquinas rígidas' },
+      { id: 9, guia_id: 'GD-52303', estado: 'Preparado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 2.8).toISOString(), usuario_responsable: 'Maximo Sazo', observacion: 'Bulto con protección de esquinas rígidas' },
       { id: 10, guia_id: 'GD-52303', estado: 'Despachado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 2.2).toISOString(), usuario_responsable: 'L. Silva', observacion: 'Entregado a transporte Starken' },
       { id: 11, guia_id: 'GD-52303', estado: 'En tránsito', fecha_hora: new Date(Date.now() - 3600000 * 24 * 1.2).toISOString(), usuario_responsable: 'Starken HUB Ovalle', observacion: 'En transferencia hacia sucursal Vicuña' },
     ],
@@ -338,7 +338,7 @@ export const mockGuias: any[] = [
     direccion: mockDirecciones[4],
     bultos: [{ id: 4, largo_cm: 60, alto_cm: 50, ancho_cm: 40, peso_real_kg: 14.5, peso_volumetrico_kg: 24.0 }],
     eventos: [
-      { id: 12, guia_id: 'GD-52304', estado: 'Preparado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 2).toISOString(), usuario_responsable: 'M. Pizarro', observacion: 'Caja doble corrugado para Set Titanic' },
+      { id: 12, guia_id: 'GD-52304', estado: 'Preparado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 2).toISOString(), usuario_responsable: 'Maximo Sazo', observacion: 'Caja doble corrugado para Set Titanic' },
       { id: 13, guia_id: 'GD-52304', estado: 'Despachado', fecha_hora: new Date(Date.now() - 3600000 * 24 * 1.5).toISOString(), usuario_responsable: 'C. Gómez', observacion: 'Retirado por Chilexpress en bodega central' },
     ],
   },
@@ -349,52 +349,106 @@ export const mockInvMov: any[] = [
   { id: 2, id_producto: 12, tipo: 'SALIDA', cantidad: 1, referencia_origen: 'GD-52302 / OT-4092', fecha: new Date().toISOString() },
 ];
 
+// OC en la forma de las vistas de Compras (compras.v_oc_recepcion y v_oc_recepcion_detalle), para
+// trabajar sin BD. Solo EMITIDA o CON_PROBLEMAS, como las vistas. Saldo por línea:
+// apta = recibida − dañada; pendiente = max(esperada − apta, 0), sumando todas las recepciones.
+// SKU, nombre y peso los completa el servicio desde Inventario.
+/** Línea de OC sin recepciones previas: todo pendiente */
+const lineaSinRecepcion = (id: number, id_oc: number, id_producto: number, sku: string, nombre_producto: string, cantidad_esperada: number) => ({
+  id,
+  id_oc,
+  id_producto,
+  sku,
+  nombre_producto,
+  cantidad_esperada,
+  cantidad_recibida: 0,
+  cantidad_danada: 0,
+  cantidad_apta: 0,
+  cantidad_pendiente: cantidad_esperada,
+});
+
 export const mockComprasOc: any[] = [
   {
-    id_oc: 8001,
+    id_oc: 11,
+    folio: 'OC-2026-00011',
     id_proveedor: 4,
-    proveedor: 'LEGO System A/S (Billund, Dinamarca)',
+    proveedor: 'Comercial Ladrillos de Colores SpA',
+    rut_nit: '76482913-1',
     estado: 'EMITIDA',
-    fecha_emision: '2026-11-01T10:00:00Z',
-    fecha_entrega_esperada: '2026-11-15T00:00:00Z',
+    fecha_emision: '2026-10-20T15:00:00Z',
+    fecha_entrega_esperada: '2026-10-30',
+    fecha_ultima_recepcion: null,
     detalles: [
-      { id: 1, id_oc: 8001, id_producto: 11, sku: '75419-1', nombre_producto: 'Death Star', cantidad_esperada: 10, peso_unitario_kg: 10.13 },
-      { id: 2, id_oc: 8001, id_producto: 12, sku: '75313-1', nombre_producto: 'AT-AT', cantidad_esperada: 15, peso_unitario_kg: 7.66 },
+      lineaSinRecepcion(19, 11, 17, '75309-1', 'Republic Gunship', 3),
+      lineaSinRecepcion(20, 11, 37, '76215-1', 'Black Panther', 6),
     ],
   },
   {
-    id_oc: 8002,
-    id_proveedor: 3,
-    proveedor: 'LEGO Distribution LATAM (México)',
+    id_oc: 8,
+    folio: 'OC-2026-00008',
+    id_proveedor: 6,
+    proveedor: 'Importaciones Galaxia Ltda.',
+    rut_nit: '77105348-3',
     estado: 'EMITIDA',
-    fecha_emision: '2026-11-03T11:30:00Z',
-    fecha_entrega_esperada: '2026-11-16T00:00:00Z',
+    fecha_emision: '2026-10-08T19:00:00Z',
+    fecha_entrega_esperada: '2026-11-10',
+    fecha_ultima_recepcion: null,
     detalles: [
-      { id: 3, id_oc: 8002, id_producto: 112, sku: '10294-1', nombre_producto: 'Titanic', cantidad_esperada: 8, peso_unitario_kg: 10.2 },
-      { id: 4, id_oc: 8002, id_producto: 32, sku: '76210-1', nombre_producto: 'Hulkbuster', cantidad_esperada: 12, peso_unitario_kg: 4.65 },
+      lineaSinRecepcion(15, 8, 32, '76210-1', 'Hulkbuster', 4),
+      lineaSinRecepcion(16, 8, 34, '76262-1', "Captain America's Shield", 5),
     ],
   },
   {
-    id_oc: 8004,
-    id_proveedor: 2,
-    proveedor: 'Importadora Bricks Chile SpA',
-    estado: 'EMITIDA',
-    fecha_emision: '2026-11-05T09:00:00Z',
-    fecha_entrega_esperada: '2026-11-18T00:00:00Z',
-    detalles: [
-      { id: 5, id_oc: 8004, id_producto: 42, sku: '71741-1', nombre_producto: 'NINJAGO City Gardens', cantidad_esperada: 14, peso_unitario_kg: 6.48 },
-      { id: 6, id_oc: 8004, id_producto: 74, sku: '42143-1', nombre_producto: 'Ferrari Daytona SP3', cantidad_esperada: 6, peso_unitario_kg: 4.36 },
-    ],
-  },
-  {
-    id_oc: 8005,
+    id_oc: 6,
+    folio: 'OC-2026-00006',
     id_proveedor: 5,
-    proveedor: 'Distribuidora Juguetes del Norte',
+    proveedor: 'Toy Logistics Chile SpA',
+    rut_nit: '76930271-9',
     estado: 'EMITIDA',
-    fecha_emision: '2026-11-08T14:15:00Z',
-    fecha_entrega_esperada: '2026-11-20T00:00:00Z',
+    fecha_emision: '2026-09-28T18:00:00Z',
+    fecha_entrega_esperada: '2026-11-05',
+    fecha_ultima_recepcion: null,
     detalles: [
-      { id: 7, id_oc: 8005, id_producto: 119, sku: '10305-1', nombre_producto: "Lion Knights' Castle", cantidad_esperada: 10, peso_unitario_kg: 5.17 },
+      lineaSinRecepcion(11, 6, 3, '60470-1', 'Explorer Train', 6),
+      lineaSinRecepcion(12, 6, 9, '60336-1', 'Freight Train', 6),
+    ],
+  },
+  {
+    id_oc: 4,
+    folio: 'OC-2026-00004',
+    id_proveedor: 4,
+    proveedor: 'Comercial Ladrillos de Colores SpA',
+    rut_nit: '76482913-1',
+    estado: 'EMITIDA',
+    fecha_emision: '2026-09-17T15:00:00Z',
+    fecha_entrega_esperada: '2026-10-10',
+    fecha_ultima_recepcion: null,
+    detalles: [
+      lineaSinRecepcion(7, 4, 31, '76269-1', 'Avengers Tower', 3),
+      lineaSinRecepcion(8, 4, 33, '76178-1', 'Daily Bugle', 4),
+    ],
+  },
+  // Ya tuvo una entrega (acta 2 de mockRecepciones) con 2 unidades dañadas: Compras la dejó en
+  // CON_PROBLEMAS y todavía faltan 2 del producto 21. El producto 23 está completo (pendiente 0).
+  {
+    id_oc: 3,
+    folio: 'OC-2026-00003',
+    id_proveedor: 3,
+    proveedor: 'Juguetes Mayoristas del Norte S.A.',
+    rut_nit: '96547120-0',
+    estado: 'CON_PROBLEMAS',
+    fecha_emision: '2026-09-10T18:00:00Z',
+    fecha_entrega_esperada: '2026-09-22',
+    fecha_ultima_recepcion: '2026-09-24',
+    detalles: [
+      {
+        id: 5, id_oc: 3, id_producto: 21, sku: '42639-1', nombre_producto: "Andrea's Modern Mansion",
+        cantidad_esperada: 5, cantidad_recibida: 5, cantidad_danada: 2, cantidad_apta: 3, cantidad_pendiente: 2,
+      },
+      {
+        id: 6, id_oc: 3, id_producto: 23, sku: '41732-1', nombre_producto: 'Downtown Flower and Design Stores',
+        cantidad_esperada: 6, cantidad_recibida: 6, cantidad_danada: 0, cantidad_apta: 6, cantidad_pendiente: 0,
+      },
     ],
   },
 ];
@@ -402,16 +456,34 @@ export const mockComprasOc: any[] = [
 export const mockRecepciones: any[] = [
   {
     id: 1,
-    id_oc: 8003,
-    id_empleado_receptor: 304,
-    nombre_empleado: 'Esteban Paredes (Operador de Recepción)',
+    id_oc: 2,
+    id_proveedor: 2,
+    nro_guia_proveedor: 'GP-2-1',
+    id_empleado_receptor: 23,
+    nombre_empleado: 'Maximo Sazo',
     fecha_recepcion: new Date(Date.now() - 3600000 * 24 * 5).toISOString(),
     estado: 'CONFORME',
     observacion: 'Descarga completa en Muelle 1 sin cajas dañadas.',
-    proveedor: 'LEGO System A/S (Billund, Dinamarca)',
+    proveedor: 'Importadora Brick Andes Ltda.',
     detalles: [
-      { id: 1, recepcion_id: 1, id_producto: 112, sku: '10294-1', nombre_producto: 'Titanic', cantidad_esperada: 8, cantidad_recibida: 8, cantidad_danada: 0, motivo_dano: null },
+      { id: 1, recepcion_id: 1, id_producto: 18, sku: '75290-1', nombre_producto: 'Mos Eisley Cantina', cantidad_esperada: 4, cantidad_recibida: 4, cantidad_danada: 0, motivo_dano: null },
+    ],
+  },
+  {
+    // Primera entrega de la OC 3 (ver mockComprasOc): de ahí sale su saldo pendiente
+    id: 2,
+    id_oc: 3,
+    id_proveedor: 3,
+    nro_guia_proveedor: 'GP-3-1',
+    id_empleado_receptor: 23,
+    nombre_empleado: 'Maximo Sazo',
+    fecha_recepcion: '2026-09-24T14:30:00Z',
+    estado: 'CON_OBSERVACIONES',
+    observacion: "Dos cajas de Andrea's Modern Mansion llegaron aplastadas.",
+    proveedor: 'Juguetes Mayoristas del Norte S.A.',
+    detalles: [
+      { id: 2, recepcion_id: 2, id_producto: 21, sku: '42639-1', nombre_producto: "Andrea's Modern Mansion", cantidad_esperada: 5, cantidad_recibida: 5, cantidad_danada: 2, motivo_dano: 'Caja aplastada' },
+      { id: 3, recepcion_id: 2, id_producto: 23, sku: '41732-1', nombre_producto: 'Downtown Flower and Design Stores', cantidad_esperada: 6, cantidad_recibida: 6, cantidad_danada: 0, motivo_dano: null },
     ],
   },
 ];
-

@@ -378,3 +378,65 @@ export function evaluarRecepcionOc(lineas: LineaRecepcionInput[]): ResultadoRece
     total_apto_inventario,
   };
 }
+
+/**
+ * Valida una recepción contra lo que falta recibir de cada producto de la OC (L3 de
+ * docs/integracion-compras.md). Regla acordada con Compras, la misma de v_oc_recepcion_detalle:
+ *   pendiente = pedida − Σ(recibida − dañada) de todas las recepciones de la OC, mínimo 0.
+ *
+ * - Rechaza un id_producto repetido dentro de la recepción.
+ * - Rechaza recibir más de lo pendiente, y recibir algo de un producto que ya no tiene pendiente.
+ * - Descarta las líneas de productos sin pendiente en las que no llegó nada.
+ * - Devuelve las líneas con cantidad_esperada = pendiente del servidor (se ignora la del cliente).
+ *
+ * Las líneas resultantes siempre tienen cantidad_esperada > 0, como exige evaluarRecepcionOc.
+ */
+export function validarRecepcionContraPendiente<T extends LineaRecepcionInput>(
+  lineas: T[],
+  saldoPorProducto: ReadonlyMap<number, number>
+): T[] {
+  const vistos = new Set<number>();
+  const resultado: T[] = [];
+
+  for (const l of lineas) {
+    const idProducto = Number(l.id_producto);
+    if (vistos.has(idProducto)) {
+      throw new Error(
+        `El producto ${idProducto} viene más de una vez en la recepción; registre una sola línea por producto.`
+      );
+    }
+    vistos.add(idProducto);
+
+    const saldo = saldoPorProducto.get(idProducto);
+    if (saldo === undefined || !Number.isFinite(saldo)) {
+      throw new Error(`No se conoce lo pendiente del producto ${idProducto} en la OC.`);
+    }
+    const pendiente = Math.max(saldo, 0);
+
+    // Las mismas validaciones que evaluarRecepcionOc, porque una línea descartada no llega a ella
+    if (l.cantidad_recibida < 0 || l.cantidad_danada < 0) {
+      throw new Error('Las cantidades recibidas y dañadas no pueden ser negativas.');
+    }
+    if (l.cantidad_danada > l.cantidad_recibida) {
+      throw new Error(
+        `Las unidades dañadas (${l.cantidad_danada}) no pueden superar a las recibidas (${l.cantidad_recibida}).`
+      );
+    }
+
+    if (pendiente === 0) {
+      if (l.cantidad_recibida > 0) {
+        throw new Error(`Del producto ${idProducto} ya se recibió todo lo pedido en la OC.`);
+      }
+      continue; // no llegó nada de un producto ya completo: la línea no aporta
+    }
+    if (l.cantidad_recibida > pendiente) {
+      throw new Error(
+        `Del producto ${idProducto} faltan ${pendiente} unidades; no se pueden recibir ${l.cantidad_recibida}.`
+      );
+    }
+
+    resultado.push({ ...l, cantidad_esperada: pendiente });
+  }
+
+  return resultado;
+}
