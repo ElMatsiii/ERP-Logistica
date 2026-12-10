@@ -80,3 +80,4 @@ table Dim_Calendario
 				    "Periodo", FORMAT([Date], "YYYY-MM"),
 				    "Trimestre", "T" & FORMAT([Date], "Q") & "-" & YEAR([Date])
 				)
+

@@ -1,0 +1,100 @@
+{
+  "version": "1.1.0",
+  "diagrams": [
+    {
+      "ordinal": 0,
+      "scrollPosition": {
+        "x": 0,
+        "y": 0
+      },
+      "nodes": [
+        {
+          "location": {
+            "x": 1067.6640941524374,
+            "y": 313.81052092056206
+          },
+          "nodeIndex": "_Medidas",
+          "nodeLineageTag": "de41f8d2-c7bf-47d3-a2fc-4dbde999eb21",
+          "size": {
+            "height": 300,
+            "width": 234
+          },
+          "zIndex": 0
+        },
+        {
+          "location": {
+            "x": 581.83660779248578,
+            "y": 302.80225285599386
+          },
+          "nodeIndex": "Dim_Calendario",
+          "nodeLineageTag": "5d752405-48ce-4ae3-a0c8-fd258a40b6f4",
+          "size": {
+            "height": 224,
+            "width": 234
+          },
+          "zIndex": 0
+        },
+        {
+          "location": {
+            "x": 833.66409415243743,
+            "y": 577.62104184112411
+          },
+          "nodeIndex": "v_kpi_despachos",
+          "nodeLineageTag": "99d5536e-7198-40a4-a349-edda83f4f6b3",
+          "size": {
+            "height": 300,
+            "width": 234
+          },
+          "zIndex": 0
+        },
+        {
+          "location": {
+            "x": 520.24182785074709,
+            "y": -50
+          },
+          "nodeIndex": "v_kpi_picking",
+          "nodeLineageTag": "b2445b8d-3a85-43a8-a4fa-9099a029022a",
+          "size": {
+            "height": 300,
+            "width": 234
+          },
+          "zIndex": 0
+        },
+        {
+          "location": {
+            "x": 50,
+            "y": -13.194685247062807
+          },
+          "nodeIndex": "v_kpi_recepciones",
+          "nodeLineageTag": "950955d1-8ce4-465c-a4ee-a2f4db58c7ac",
+          "size": {
+            "height": 300,
+            "width": 234
+          },
+          "zIndex": 0
+        },
+        {
+          "location": {
+            "x": 297.38071268187116,
+            "y": 337.84724720938311
+          },
+          "nodeIndex": "v_kpi_recepciones_detalle",
+          "nodeLineageTag": "1db337aa-bf26-4781-a701-2d6b6142d3a4",
+          "size": {
+            "height": 300,
+            "width": 234
+          },
+          "zIndex": 0
+        }
+      ],
+      "name": "Todas las tablas",
+      "zoomValue": 100,
+      "pinKeyFieldsToTop": false,
+      "showExtraHeaderInfo": false,
+      "hideKeyFieldsWhenCollapsed": false,
+      "tablesLocked": false
+    }
+  ],
+  "selectedDiagram": "Todas las tablas",
+  "defaultDiagram": "Todas las tablas"
+}

@@ -1,5 +1,5 @@
 {
-  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.1.0/schema.json",
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.15.0/schema.json",
   "name": "chart_top_comunas",
   "position": {
     "x": 976,
@@ -28,27 +28,8 @@
               },
               "queryRef": "v_kpi_despachos.comuna",
               "nativeQueryRef": "Comuna",
-              "displayName": "Comuna",
-              "active": true
-            }
-          ]
-        },
-        "Y": {
-          "projections": [
-            {
-              "field": {
-                "Measure": {
-                  "Expression": {
-                    "SourceRef": {
-                      "Entity": "_Medidas"
-                    }
-                  },
-                  "Property": "Total Guias"
-                }
-              },
-              "queryRef": "_Medidas.Total Guias",
-              "nativeQueryRef": "Total Guias",
-              "displayName": "Total Guias"
+              "active": true,
+              "displayName": "Comuna"
             }
           ]
         },
@@ -70,6 +51,25 @@
               "displayName": "OTD %"
             }
           ]
+        },
+        "Y": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Medidas"
+                    }
+                  },
+                  "Property": "Total Guias"
+                }
+              },
+              "queryRef": "_Medidas.Total Guias",
+              "nativeQueryRef": "Total Guias",
+              "displayName": "Total Guias"
+            }
+          ]
         }
       },
       "sortDefinition": {
@@ -87,8 +87,7 @@
             },
             "direction": "Descending"
           }
-        ],
-        "isDefaultSort": false
+        ]
       }
     },
     "visualContainerObjects": {

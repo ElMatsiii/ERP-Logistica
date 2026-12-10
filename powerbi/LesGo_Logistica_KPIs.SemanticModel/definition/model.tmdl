@@ -6,11 +6,11 @@ model Model
 		legacyRedirects
 		returnErrorValuesAsNull
 
-annotation PBIDesktopVersion = 2.160.1233.0 (26.11)
-
 annotation __PBI_TimeIntelligenceEnabled = 0
 
 annotation PBI_QueryOrder = ["v_kpi_despachos","v_kpi_picking","v_kpi_recepciones","v_kpi_recepciones_detalle"]
+
+annotation PBI_ProTooling = ["DevMode"]
 
 ref table v_kpi_despachos
 ref table v_kpi_picking
@@ -20,3 +20,4 @@ ref table Dim_Calendario
 ref table _Medidas
 
 ref cultureInfo en-US
+

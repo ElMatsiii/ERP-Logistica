@@ -467,3 +467,4 @@ table v_kpi_despachos
 				    Tipos
 
 	annotation PBI_ResultType = Table
+

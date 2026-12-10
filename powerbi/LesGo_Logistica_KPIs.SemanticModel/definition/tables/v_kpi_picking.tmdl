@@ -177,3 +177,4 @@ table v_kpi_picking
 				    Tipos
 
 	annotation PBI_ResultType = Table
+

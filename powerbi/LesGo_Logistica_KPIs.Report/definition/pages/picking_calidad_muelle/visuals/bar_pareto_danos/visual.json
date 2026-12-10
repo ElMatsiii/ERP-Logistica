@@ -1,5 +1,5 @@
 {
-  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.1.0/schema.json",
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.15.0/schema.json",
   "name": "bar_pareto_danos",
   "position": {
     "x": 648,
@@ -28,8 +28,8 @@
               },
               "queryRef": "v_kpi_recepciones_detalle.motivo_dano",
               "nativeQueryRef": "Motivo de Dano",
-              "displayName": "Motivo de Dano",
-              "active": true
+              "active": true,
+              "displayName": "Motivo de Dano"
             }
           ]
         },
@@ -68,8 +68,7 @@
             },
             "direction": "Descending"
           }
-        ],
-        "isDefaultSort": false
+        ]
       }
     },
     "visualContainerObjects": {

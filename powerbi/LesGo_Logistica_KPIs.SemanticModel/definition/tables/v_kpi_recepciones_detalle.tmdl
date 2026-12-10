@@ -155,3 +155,4 @@ table v_kpi_recepciones_detalle
 				    Tipos
 
 	annotation PBI_ResultType = Table
+

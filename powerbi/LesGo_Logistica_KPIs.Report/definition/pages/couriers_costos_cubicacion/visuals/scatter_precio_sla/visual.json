@@ -1,5 +1,5 @@
 {
-  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.1.0/schema.json",
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.15.0/schema.json",
   "name": "scatter_precio_sla",
   "position": {
     "x": 16,
@@ -28,8 +28,8 @@
               },
               "queryRef": "v_kpi_despachos.servicio",
               "nativeQueryRef": "Servicio",
-              "displayName": "Servicio",
-              "active": true
+              "active": true,
+              "displayName": "Servicio"
             }
           ]
         },
@@ -52,6 +52,25 @@
             }
           ]
         },
+        "Size": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "_Medidas"
+                    }
+                  },
+                  "Property": "Total Guias"
+                }
+              },
+              "queryRef": "_Medidas.Total Guias",
+              "nativeQueryRef": "Total Guias",
+              "displayName": "Total Guias"
+            }
+          ]
+        },
         "X": {
           "projections": [
             {
@@ -67,6 +86,7 @@
               },
               "queryRef": "_Medidas.Costo Promedio Flete",
               "nativeQueryRef": "Costo Promedio Flete",
+              "active": true,
               "displayName": "Costo Promedio Flete"
             }
           ]
@@ -87,25 +107,6 @@
               "queryRef": "_Medidas.OTD %",
               "nativeQueryRef": "OTD %",
               "displayName": "OTD %"
-            }
-          ]
-        },
-        "Size": {
-          "projections": [
-            {
-              "field": {
-                "Measure": {
-                  "Expression": {
-                    "SourceRef": {
-                      "Entity": "_Medidas"
-                    }
-                  },
-                  "Property": "Total Guias"
-                }
-              },
-              "queryRef": "_Medidas.Total Guias",
-              "nativeQueryRef": "Total Guias",
-              "displayName": "Total Guias"
             }
           ]
         }

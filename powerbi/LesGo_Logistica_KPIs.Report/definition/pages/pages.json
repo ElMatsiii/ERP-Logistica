@@ -1,9 +1,9 @@
 {
-  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/pagesMetadata/1.0.0/schema.json",
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/pagesMetadata/1.1.0/schema.json",
   "pageOrder": [
     "resumen_ejecutivo_sla",
     "couriers_costos_cubicacion",
     "picking_calidad_muelle"
   ],
-  "activePageName": "resumen_ejecutivo_sla"
+  "activePageName": "picking_calidad_muelle"
 }
