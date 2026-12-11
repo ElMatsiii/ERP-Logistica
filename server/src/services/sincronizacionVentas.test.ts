@@ -240,7 +240,7 @@ describe('SincronizacionVentasService (pull idempotente Ventas -> Logística)', 
   });
 
   it('sincronizarAutomatica respeta cooldown, deduplica llamadas concurrentes e importa pedidos con pagado_en null', async () => {
-    const { repo } = crearRepoEnMemoria();
+    const { repo, creaciones } = crearRepoEnMemoria();
     let llamadasVentas = 0;
 
     const cliente: ClienteVentas = {
@@ -273,6 +273,8 @@ describe('SincronizacionVentasService (pull idempotente Ventas -> Logística)', 
     assert.equal(r1?.creadas.length, 1);
     assert.equal(r1?.creadas[0].ot_id, 'OT-V-55');
     assert.equal(r2?.creadas[0].ot_id, 'OT-V-55');
+    // Cuando pagado_en es null, usa fecha_pedido como fecha_creacion en vez de "ahora"
+    assert.equal(creaciones[0].fecha_creacion?.toISOString().slice(0, 10), '2026-12-09');
 
     // Dentro del cooldown no vuelve a llamar a Ventas
     const r3 = await service.sincronizarAutomatica({ cooldownMs: 10_000 });
