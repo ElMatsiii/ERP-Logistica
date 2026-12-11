@@ -4,18 +4,9 @@ import {
   RefreshCw,
   Download,
   AlertTriangle,
-  Clock,
-  CheckCircle2,
-  Truck,
-  PackageCheck,
-  Inbox,
-  Scale,
-  MapPin,
   ExternalLink,
   Filter,
   RotateCcw,
-  Layers,
-  ShieldAlert,
 } from 'lucide-react';
 import {
   ResumenKpisLogistica,
@@ -736,7 +727,6 @@ export const AnaliticaKpis: React.FC = () => {
                   <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col justify-between">
                     <div className="flex items-center justify-between text-slate-500">
                       <span className="text-xs font-semibold">Entrega en 1er Intento (FADR)</span>
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                     </div>
                     <div className="mt-2 flex items-baseline justify-between">
                       <span className="text-2xl font-extrabold text-slate-900 font-mono tabular-nums">
@@ -755,7 +745,6 @@ export const AnaliticaKpis: React.FC = () => {
                   <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col justify-between">
                     <div className="flex items-center justify-between text-slate-500">
                       <span className="text-xs font-semibold">Gasto en Fletes</span>
-                      <Truck className="w-4 h-4 text-slate-700" />
                     </div>
                     <div className="mt-2 flex items-baseline justify-between">
                       <span className="text-2xl font-extrabold text-slate-900 font-mono tabular-nums">
@@ -774,7 +763,6 @@ export const AnaliticaKpis: React.FC = () => {
                   <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col justify-between">
                     <div className="flex items-center justify-between text-slate-500">
                       <span className="text-xs font-semibold">Fill Rate de Picking (OTs)</span>
-                      <PackageCheck className="w-4 h-4 text-blue-600" />
                     </div>
                     <div className="mt-2 flex items-baseline justify-between">
                       <span className="text-2xl font-extrabold text-slate-900 font-mono tabular-nums">
@@ -793,7 +781,6 @@ export const AnaliticaKpis: React.FC = () => {
                   <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col justify-between">
                     <div className="flex items-center justify-between text-slate-500">
                       <span className="text-xs font-semibold">Calidad Recepción en Muelle</span>
-                      <Inbox className="w-4 h-4 text-amber-600" />
                     </div>
                     <div className="mt-2 flex items-baseline justify-between">
                       <span className="text-2xl font-extrabold text-slate-900 font-mono tabular-nums">
@@ -817,7 +804,6 @@ export const AnaliticaKpis: React.FC = () => {
                     <h2 className="text-sm font-bold text-slate-900">
                       Evolución Mensual de Despachos y Cumplimiento OTD
                     </h2>
-                    <Clock className="w-4 h-4 text-slate-400" />
                   </div>
                   <GraficoEvolucionMensual series={datos.series.por_mes} />
                 </div>
@@ -827,7 +813,6 @@ export const AnaliticaKpis: React.FC = () => {
                   <div>
                     <div className="flex items-center justify-between mb-3">
                       <h2 className="text-sm font-bold text-slate-900">Distribución por Estado</h2>
-                      <Layers className="w-4 h-4 text-slate-400" />
                     </div>
 
                     {datos.series.por_estado.length > 0 ? (
@@ -866,9 +851,8 @@ export const AnaliticaKpis: React.FC = () => {
                   {/* Eficiencia volumétrica */}
                   <div className="pt-4 border-t border-slate-100">
                     <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center space-x-1.5">
-                        <Scale className="w-3.5 h-3.5 text-slate-500" />
-                        <span>Eficiencia Volumétrica</span>
+                      <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                        Eficiencia Volumétrica
                       </span>
                       <span className="text-xs font-mono font-bold text-slate-900">
                         {datos.resumen.pct_cobrado_por_volumen.toFixed(1)}% cobrado por volumen
@@ -976,10 +960,7 @@ export const AnaliticaKpis: React.FC = () => {
                 {/* Top comunas */}
                 <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
                   <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-                    <div className="flex items-center space-x-2">
-                      <MapPin className="w-4 h-4 text-[#e52521]" />
-                      <h2 className="text-sm font-bold text-slate-900">Despachos por Comuna</h2>
-                    </div>
+                    <h2 className="text-sm font-bold text-slate-900">Despachos por Comuna</h2>
                     <span className="text-xs text-slate-400 font-mono">
                       Top {Math.min(8, datos.series.por_comuna.length)} destinos
                     </span>
@@ -1026,7 +1007,6 @@ export const AnaliticaKpis: React.FC = () => {
                   <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
                     <div className="flex items-center justify-between mb-3">
                       <h2 className="text-sm font-bold text-slate-900">Incidencias y Postventa</h2>
-                      <ShieldAlert className="w-4 h-4 text-rose-500" />
                     </div>
                     <div className="grid grid-cols-3 gap-3 text-center">
                       <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">

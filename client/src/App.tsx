@@ -91,7 +91,7 @@ function AppContent() {
 
       {/* Footer corporativo */}
       <footer className="bg-white border-t border-slate-200 py-6 text-center text-xs text-slate-500">
-        <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
+        <div className="max-w-7xl mx-auto px-4 flex items-center justify-center">
           <div className="flex items-center space-x-2">
             <span className="font-bold text-[#e52521]">LesGo ERP</span>
             <span>-</span>
