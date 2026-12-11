@@ -32,6 +32,7 @@ import {
   fetchReceptores,
   fetchBodegas,
   invalidarCache,
+  leerCacheSync,
 } from '../api/logisticaApi';
 
 // Estados de OC que Logística puede recibir. Compras solo expone estos dos en sus vistas;
@@ -60,15 +61,22 @@ const formatearDia = (dia: string): string => {
 };
 
 export const RecepcionMuelle: React.FC = () => {
-  // Estados para datos
-  const [compras, setCompras] = useState<OrdenCompra[]>([]);
-  const [historial, setHistorial] = useState<RecepcionRegistro[]>([]);
-  const [cargando, setCargando] = useState<boolean>(true);
+  const comprasIniciales = leerCacheSync<OrdenCompra[]>('compras_pendientes') ?? [];
+  const historialInicial = leerCacheSync<RecepcionRegistro[]>('historial_recepciones') ?? [];
+  const empleadosIniciales = leerCacheSync<Empleado[]>('receptores') ?? [];
+  const bodegasIniciales = leerCacheSync<Bodega[]>('bodegas') ?? [];
+  const primeraOcInicial =
+    comprasIniciales.find((c) => ESTADOS_OC_RECEPCIONABLES.includes(c.estado)) || comprasIniciales[0] || null;
+
+  // Estados para datos (inicializados desde caché si ya fueron precargados)
+  const [compras, setCompras] = useState<OrdenCompra[]>(comprasIniciales);
+  const [historial, setHistorial] = useState<RecepcionRegistro[]>(historialInicial);
+  const [cargando, setCargando] = useState<boolean>(comprasIniciales.length === 0 && historialInicial.length === 0);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
 
   // OC seleccionada
-  const [ocSeleccionadaId, setOcSeleccionadaId] = useState<number | null>(null);
-  const [ocActual, setOcActual] = useState<OrdenCompra | null>(null);
+  const [ocSeleccionadaId, setOcSeleccionadaId] = useState<number | null>(primeraOcInicial?.id_oc ?? null);
+  const [ocActual, setOcActual] = useState<OrdenCompra | null>(primeraOcInicial);
 
   // Formulario de recepción por línea
   const [conteoLineas, setConteoLineas] = useState<Record<number, ConteoLinea>>({});
@@ -79,10 +87,10 @@ export const RecepcionMuelle: React.FC = () => {
   const { user } = useAuth();
 
   // Receptor (RRHH: LOG_RECEPCION o LOG_COORDINADOR) y bodegas de ingreso (Inventario)
-  const [empleados, setEmpleados] = useState<Empleado[]>([]);
+  const [empleados, setEmpleados] = useState<Empleado[]>(empleadosIniciales);
   const [errorReceptores, setErrorReceptores] = useState<string | null>(null);
   const [receptorId, setReceptorId] = useState<number | null>(null);
-  const [bodegas, setBodegas] = useState<Bodega[]>([]);
+  const [bodegas, setBodegas] = useState<Bodega[]>(bodegasIniciales);
   const [errorBodegas, setErrorBodegas] = useState<string | null>(null);
   const receptor = empleados.find((e) => e.id_empleado === receptorId) || null;
 
@@ -128,20 +136,24 @@ export const RecepcionMuelle: React.FC = () => {
     }
   };
 
-  // Empleados y bodegas se cargan aparte: si Inventario no responde, el resto de la pantalla funciona igual
+  // Empleados y bodegas se cargan en paralelo: si Inventario no responde, el resto de la pantalla funciona igual
   const cargarAuxiliares = async (forzar?: boolean | unknown) => {
     const f = forzar === true;
-    try {
-      setEmpleados(await fetchReceptores(f));
+    const [resReceptores, resBodegas] = await Promise.allSettled([
+      fetchReceptores(f),
+      fetchBodegas(f),
+    ]);
+    if (resReceptores.status === 'fulfilled') {
+      setEmpleados(resReceptores.value);
       setErrorReceptores(null);
-    } catch (err: any) {
-      setErrorReceptores(err.message || 'No se pudieron cargar los receptores de RRHH.');
+    } else {
+      setErrorReceptores(resReceptores.reason?.message || 'No se pudieron cargar los receptores de RRHH.');
     }
-    try {
-      setBodegas(await fetchBodegas(f));
+    if (resBodegas.status === 'fulfilled') {
+      setBodegas(resBodegas.value);
       setErrorBodegas(null);
-    } catch (err: any) {
-      setErrorBodegas(err.message || 'No se pudieron cargar las bodegas de Inventario.');
+    } else {
+      setErrorBodegas(resBodegas.reason?.message || 'No se pudieron cargar las bodegas de Inventario.');
     }
   };
 

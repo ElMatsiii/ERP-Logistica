@@ -6,6 +6,7 @@ import { RecepcionMuelle } from './components/RecepcionMuelle';
 import { AnaliticaKpis } from './components/AnaliticaKpis';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { GuiaDespacho, PestanaLogistica } from './types';
+import { precargarDatosModulo } from './api/logisticaApi';
 import { ShieldAlert, ArrowRight } from 'lucide-react';
 
 function AppContent() {
@@ -14,20 +15,42 @@ function AppContent() {
   const [activeTab, setActiveTab] = useState<PestanaLogistica>(
     () => user.pestañas_permitidas[0] ?? 'emision'
   );
+  // Mantiene montadas las pestañas visitadas (ocultas por CSS) para cambiar en 0 ms sin recargar datos ni Power BI
+  const [visitedTabs, setVisitedTabs] = useState<PestanaLogistica[]>(() => [
+    user.pestañas_permitidas[0] ?? 'emision',
+  ]);
   const [trackingSearch, setTrackingSearch] = useState<string>('');
+  const [trackingRefreshKey, setTrackingRefreshKey] = useState<number>(0);
 
-  // Sincronización automática de pestaña al cambiar de rol:
-  // Si el nuevo rol no tiene acceso a la pestaña actual, redirige a su primera pestaña permitida
+  // Sincronización automática de pestaña al cambiar de rol/usuario
   useEffect(() => {
     if (!canAccessTab(activeTab)) {
       if (user.pestañas_permitidas.length > 0) {
-        setActiveTab(user.pestañas_permitidas[0]);
+        const primera = user.pestañas_permitidas[0];
+        setActiveTab(primera);
+        setVisitedTabs([primera]);
       }
     }
   }, [user, activeTab, canAccessTab]);
 
+  // Registrar pestaña visitada para preservarla montada
+  useEffect(() => {
+    if (canAccessTab(activeTab)) {
+      setVisitedTabs((prev) => (prev.includes(activeTab) ? prev : [...prev, activeTab]));
+    }
+  }, [activeTab, canAccessTab]);
+
+  // Precarga silenciosa en segundo plano de las demás pestañas permitidas tras el primer render
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      precargarDatosModulo(user.pestañas_permitidas, activeTab);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [user.id_empleado, user.pestañas_permitidas]);
+
   const handleGuiaEmitida = (guia: GuiaDespacho) => {
     setTrackingSearch(guia.num_seguimiento);
+    setTrackingRefreshKey((k) => k + 1);
   };
 
   const handleGoToTracking = (numSeguimiento?: string) => {
@@ -75,17 +98,32 @@ function AppContent() {
               </button>
             </div>
           </div>
-        ) : activeTab === 'emision' ? (
-          <EmisionGuia
-            onGuiaEmitida={handleGuiaEmitida}
-            onGoToTracking={handleGoToTracking}
-          />
-        ) : activeTab === 'tracking' ? (
-          <ConsolaTracking initialSearch={trackingSearch} />
-        ) : activeTab === 'recepcion' ? (
-          <RecepcionMuelle />
         ) : (
-          <AnaliticaKpis />
+          <>
+            {canAccessTab('emision') && visitedTabs.includes('emision') && (
+              <div className={activeTab === 'emision' ? '' : 'hidden'}>
+                <EmisionGuia
+                  onGuiaEmitida={handleGuiaEmitida}
+                  onGoToTracking={handleGoToTracking}
+                />
+              </div>
+            )}
+            {canAccessTab('tracking') && visitedTabs.includes('tracking') && (
+              <div className={activeTab === 'tracking' ? '' : 'hidden'}>
+                <ConsolaTracking initialSearch={trackingSearch} refreshKey={trackingRefreshKey} />
+              </div>
+            )}
+            {canAccessTab('recepcion') && visitedTabs.includes('recepcion') && (
+              <div className={activeTab === 'recepcion' ? '' : 'hidden'}>
+                <RecepcionMuelle />
+              </div>
+            )}
+            {canAccessTab('analitica') && visitedTabs.includes('analitica') && (
+              <div className={activeTab === 'analitica' ? '' : 'hidden'}>
+                <AnaliticaKpis refreshKey={trackingRefreshKey} />
+              </div>
+            )}
+          </>
         )}
       </main>
 

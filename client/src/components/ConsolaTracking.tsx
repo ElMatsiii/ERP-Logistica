@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Search,
   Filter,
@@ -30,28 +30,33 @@ import {
   type IncidenciaPostventa,
   type PayloadPostventa,
   invalidarCache,
+  leerCacheSync,
 } from '../api/logisticaApi';
 import { StatusBadge } from './StatusBadge';
 
 interface ConsolaTrackingProps {
   initialSearch?: string;
+  refreshKey?: number;
 }
 
-export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch = '' }) => {
+export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch = '', refreshKey = 0 }) => {
+  const guiasIniciales = leerCacheSync<GuiaDespacho[]>('tracking_') ?? [];
+  const transpIniciales = leerCacheSync<Transportista[]>('transportistas') ?? [];
+
   // Filtros
   const [busqueda, setBusqueda] = useState<string>(initialSearch);
   const [filtroTransportista, setFiltroTransportista] = useState<string>('');
   const [filtroEstado, setFiltroEstado] = useState<string>('');
   const [filtroFecha, setFiltroFecha] = useState<string>('');
 
-  // Datos
-  const [guias, setGuias] = useState<GuiaDespacho[]>([]);
-  const [transportistas, setTransportistas] = useState<Transportista[]>([]);
-  const [cargando, setCargando] = useState<boolean>(true);
+  // Datos (lista completa precargada para filtrar en 0 ms en cliente sin round-trips al tipear)
+  const [guiasTodas, setGuiasTodas] = useState<GuiaDespacho[]>(guiasIniciales);
+  const [transportistas, setTransportistas] = useState<Transportista[]>(transpIniciales);
+  const [cargando, setCargando] = useState<boolean>(guiasIniciales.length === 0);
   const [error, setError] = useState<string | null>(null);
 
   // Guía seleccionada para el Panel Lateral (Split View)
-  const [guiaSeleccionada, setGuiaSeleccionada] = useState<GuiaDespacho | null>(null);
+  const [guiaSeleccionada, setGuiaSeleccionada] = useState<GuiaDespacho | null>(guiasIniciales[0] ?? null);
 
   const { user } = useAuth();
 
@@ -93,33 +98,55 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
     }
   };
 
-  // Cargar datos de tracking
+  // Filtrado instantáneo en memoria (< 1 ms, sin debounce ni peticiones extra al escribir o filtrar)
+  const guias = useMemo(() => {
+    const q = busqueda.trim().toLowerCase();
+    const transp = filtroTransportista.trim().toLowerCase();
+    const est = filtroEstado.trim().toLowerCase();
+    const fec = filtroFecha.trim();
+
+    if (!q && !transp && !est && !fec) return guiasTodas;
+
+    return guiasTodas.filter((g) => {
+      if (est && (g.estado_actual || '').toLowerCase() !== est) return false;
+      if (transp && !(g.transportista?.nombre || '').toLowerCase().includes(transp)) return false;
+      if (fec) {
+        const d = g.fecha_emision ? new Date(g.fecha_emision) : null;
+        if (!d || Number.isNaN(d.getTime())) return false;
+        const yyyy = d.getFullYear();
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const dd = String(d.getDate()).padStart(2, '0');
+        if (`${yyyy}-${mm}-${dd}` !== fec) return false;
+      }
+      if (q) {
+        const hit =
+          (g.id || '').toLowerCase().includes(q) ||
+          (g.num_seguimiento || '').toLowerCase().includes(q) ||
+          (g.ot_id || '').toLowerCase().includes(q) ||
+          (g.ot?.cliente_nombre || '').toLowerCase().includes(q) ||
+          (g.direccion?.cliente_nombre || '').toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [guiasTodas, busqueda, filtroTransportista, filtroEstado, filtroFecha]);
+
+  // Cargar datos completos de tracking inmediatamente (sin debounce al montar)
   const cargarTracking = async (forzar?: boolean | unknown) => {
     const f = forzar === true;
     try {
-      setCargando(true);
+      if (guiasTodas.length === 0 || f) setCargando(true);
       setError(null);
-      const data = await fetchTracking(
-        {
-          busqueda,
-          transportista: filtroTransportista,
-          estado: filtroEstado,
-          fecha: filtroFecha,
-        },
-        f
-      );
-      setGuias(data);
+      const data = await fetchTracking({}, f);
+      setGuiasTodas(data);
 
-      // Si había una guía seleccionada, actualizarla con los datos frescos
-      if (guiaSeleccionada) {
-        const actualizada = data.find((g) => g.id === guiaSeleccionada.id);
-        if (actualizada) {
-          setGuiaSeleccionada(actualizada);
+      setGuiaSeleccionada((prev) => {
+        if (prev) {
+          const actualizada = data.find((g) => g.id === prev.id);
+          if (actualizada) return actualizada;
         }
-      } else if (data.length > 0) {
-        // Seleccionar la primera guía por defecto en pantallas grandes
-        setGuiaSeleccionada(data[0]);
-      }
+        return data[0] ?? null;
+      });
     } catch (err: any) {
       console.error(err);
       setError(err.message || 'Error al obtener bitácora de tracking.');
@@ -128,27 +155,34 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
     }
   };
 
-  // Cargar lista de transportistas para el dropdown
+  // Carga inicial inmediata en paralelo (transportistas + guías)
   useEffect(() => {
+    cargarTracking(false);
     fetchTransportistas()
       .then((data) => setTransportistas(data))
       .catch((err) => console.error('Error cargando transportistas:', err));
   }, []);
 
-  // Cargar tracking al cambiar filtros (con debounce para la búsqueda)
+  // Recargar silenciosamente cuando se emite una guía nueva desde Emisión
   useEffect(() => {
-    const timer = setTimeout(() => {
-      cargarTracking();
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [busqueda, filtroTransportista, filtroEstado, filtroFecha]);
+    if (refreshKey > 0) {
+      cargarTracking(true);
+    }
+  }, [refreshKey]);
 
-  // Si llega un search inicial desde el prop, actualizarlo
+  // Si llega un search inicial desde el prop, actualizarlo y enfocar la guía coincidente
   useEffect(() => {
     if (initialSearch) {
       setBusqueda(initialSearch);
+      const q = initialSearch.trim().toLowerCase();
+      const coincidencia = guiasTodas.find(
+        (g) =>
+          (g.num_seguimiento || '').toLowerCase() === q ||
+          (g.id || '').toLowerCase() === q
+      );
+      if (coincidencia) setGuiaSeleccionada(coincidencia);
     }
-  }, [initialSearch]);
+  }, [initialSearch, guiasTodas]);
 
   // Vuelve a pedir a Inventario que confirme el egreso de la guía seleccionada
   const handleReintentarStock = async () => {
@@ -159,7 +193,7 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
       const res = await reintentarStockGuia(guiaSeleccionada.id);
       setMensajeStock({ ok: res.inventario.ok, texto: res.mensaje });
       setGuiaSeleccionada(res.guia);
-      setGuias((prev) => prev.map((item) => (item.id === res.guia.id ? res.guia : item)));
+      setGuiasTodas((prev) => prev.map((item) => (item.id === res.guia.id ? res.guia : item)));
     } catch (err: any) {
       setMensajeStock({ ok: false, texto: err.message || 'Error al reintentar la confirmación de stock.' });
     } finally {
@@ -186,7 +220,7 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
 
       // Actualizar la guía activa en el panel lateral y en la lista principal
       setGuiaSeleccionada(res.guia);
-      setGuias((prev) =>
+      setGuiasTodas((prev) =>
         prev.map((item) => (item.id === res.guia.id ? res.guia : item))
       );
 

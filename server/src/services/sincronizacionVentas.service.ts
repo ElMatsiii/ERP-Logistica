@@ -196,6 +196,25 @@ export class SincronizacionVentasService {
       opciones.estado_inicial === 'PENDIENTE' ? EstadoOT.PENDIENTE : EstadoOT.CERRADO;
     let maxPagadoEn: string | null = this.ultimoPagadoEnMemoria;
 
+    // Precarga en lote de OTs existentes (1 sola consulta SQL en vez de N round-trips secuenciales)
+    let existentesPorPedido: Map<number, { id: string; id_pedido: number; estado: string }> | null = null;
+    if (typeof (this.repository as any).findOtsPorPedidoIds === 'function') {
+      const idsValidos = pedidos
+        .map((p) => Number(p.id_pedido))
+        .filter((id) => Number.isInteger(id) && id > 0);
+      try {
+        existentesPorPedido = await (this.repository as any).findOtsPorPedidoIds(idsValidos);
+      } catch (err) {
+        if (esErrorDeConexion(err)) {
+          throw new ValidationError(
+            'No hay conexión con la base de datos de Logística. Intente sincronizar nuevamente.',
+            503
+          );
+        }
+        throw err;
+      }
+    }
+
     for (const pedido of pedidos) {
       if (pedido.pagado_en && (!maxPagadoEn || pedido.pagado_en > maxPagadoEn)) {
         maxPagadoEn = pedido.pagado_en;
@@ -217,18 +236,22 @@ export class SincronizacionVentasService {
         continue;
       }
 
-      // Idempotencia rápida antes de validar comuna/operador
+      // Idempotencia rápida antes de validar comuna/operador (usa el lote si está disponible)
       let existente: { id: string; id_pedido: number; estado: string } | null;
-      try {
-        existente = await this.repository.findOtPorPedidoId(pedido.id_pedido);
-      } catch (err) {
-        if (esErrorDeConexion(err)) {
-          throw new ValidationError(
-            'No hay conexión con la base de datos de Logística. Intente sincronizar nuevamente.',
-            503
-          );
+      if (existentesPorPedido) {
+        existente = existentesPorPedido.get(pedido.id_pedido) ?? null;
+      } else {
+        try {
+          existente = await this.repository.findOtPorPedidoId(pedido.id_pedido);
+        } catch (err) {
+          if (esErrorDeConexion(err)) {
+            throw new ValidationError(
+              'No hay conexión con la base de datos de Logística. Intente sincronizar nuevamente.',
+              503
+            );
+          }
+          throw err;
         }
-        throw err;
       }
 
       if (existente) {

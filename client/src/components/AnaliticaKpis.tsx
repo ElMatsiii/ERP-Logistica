@@ -13,7 +13,7 @@ import {
   Transportista,
   SerieMensualKpi,
 } from '../types';
-import { fetchKpis, fetchTransportistas, invalidarCache } from '../api/logisticaApi';
+import { fetchKpis, fetchTransportistas, invalidarCache, leerCacheSync } from '../api/logisticaApi';
 import { urlPowerBiEnv, validarUrlPowerBi } from '../config';
 
 const STORAGE_POWERBI_URL = 'lesgo_logistica_powerbi_embed_url';
@@ -248,11 +248,18 @@ const GraficoEvolucionMensual: React.FC<{ series: SerieMensualKpi[] }> = ({ seri
   );
 };
 
-export const AnaliticaKpis: React.FC = () => {
+interface AnaliticaKpisProps {
+  refreshKey?: number;
+}
+
+export const AnaliticaKpis: React.FC<AnaliticaKpisProps> = ({ refreshKey = 0 }) => {
+  const kpisIniciales = leerCacheSync<ResumenKpisLogistica>('kpis_incluir_historicas=true');
+  const transpIniciales = leerCacheSync<Transportista[]>('transportistas') ?? [];
+
   const [subVista, setSubVista] = useState<'tablero' | 'powerbi'>('tablero');
-  const [datos, setDatos] = useState<ResumenKpisLogistica | null>(null);
-  const [transportistas, setTransportistas] = useState<Transportista[]>([]);
-  const [cargando, setCargando] = useState<boolean>(true);
+  const [datos, setDatos] = useState<ResumenKpisLogistica | null>(kpisIniciales);
+  const [transportistas, setTransportistas] = useState<Transportista[]>(transpIniciales);
+  const [cargando, setCargando] = useState<boolean>(kpisIniciales === null);
   const [error, setError] = useState<string | null>(null);
 
   // Filtros interactivos
@@ -308,6 +315,12 @@ export const AnaliticaKpis: React.FC = () => {
   useEffect(() => {
     cargarKpis(false);
   }, [cargarKpis]);
+
+  useEffect(() => {
+    if (refreshKey > 0) {
+      cargarKpis(true);
+    }
+  }, [refreshKey, cargarKpis]);
 
   const limpiarFiltros = () => {
     setDesde('');

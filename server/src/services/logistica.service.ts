@@ -160,6 +160,8 @@ export class LogisticaService {
   /** Reglas de RRHH para operadores y receptores (integrations/rrhh, respeta RRHH_MODO) */
   private operadores: OperadoresService;
   private cacheFichas = new Map<number, { ficha: FichaProducto; expira: number }>();
+  private cacheBodegas: { data: any[]; expira: number } | null = null;
+  private enVueloBodegas: Promise<any[]> | null = null;
 
   constructor(repository?: LogisticaRepository, inventario?: ClienteInventario, operadores?: OperadoresService) {
     this.repository = repository || new LogisticaRepository();
@@ -177,11 +179,28 @@ export class LogisticaService {
    */
   /**
    * OT pendientes de despacho: las que todavía no tienen guía (un pedido, una guía).
-   * Las que ya tienen guía, incluidas las cargas históricas, se siguen en la consola de tracking.
+   * Enriquecidas en lote con peso/medidas de Inventario y empaque sugerido para evitar
+   * round-trips adicionales (waterfall GET /ots/:id) al abrir o cambiar de OT en el frontend.
    */
   async getPedidosPendientes() {
     const ots = await this.repository.getPedidosPendientes();
-    return ots.filter((ot: any) => !(Array.isArray(ot.guias) && ot.guias.length > 0));
+    const pendientes = ots.filter((ot: any) => !(Array.isArray(ot.guias) && ot.guias.length > 0));
+    if (pendientes.length === 0) return pendientes;
+
+    const idsProductos = pendientes.flatMap((ot: any) =>
+      Array.isArray(ot.detalles) ? ot.detalles.map((d: any) => d.id_producto) : []
+    );
+    if (idsProductos.length === 0) return pendientes;
+
+    const { fichas, faltantes, error } = await this.obtenerFichasProducto(idsProductos);
+    const setFaltantes = new Set(faltantes);
+    return pendientes.map((ot: any) => {
+      if (!Array.isArray(ot.detalles)) return ot;
+      const faltantesOt: number[] = ot.detalles
+        .map((d: any) => Number(d.id_producto))
+        .filter((id: number) => setFaltantes.has(id));
+      return this.construirOtConEmpaque(ot, fichas, [...new Set<number>(faltantesOt)], error);
+    });
   }
 
   /**
@@ -197,6 +216,16 @@ export class LogisticaService {
     const { fichas, faltantes, error } = await this.obtenerFichasProducto(
       (ot.detalles || []).map((d: any) => d.id_producto)
     );
+    return this.construirOtConEmpaque(ot, fichas, faltantes, error);
+  }
+
+  /** Enriquecimiento común de una OT con dimensiones de Inventario y cálculo de empaque sugerido */
+  private construirOtConEmpaque(
+    ot: any,
+    fichas: Map<number, FichaProducto>,
+    faltantes: number[],
+    error?: string
+  ) {
     const detalles = (ot.detalles || []).map((d: any) => {
       const ficha = fichas.get(d.id_producto);
       return ficha
@@ -1033,13 +1062,31 @@ export class LogisticaService {
     return this.repository.getEmpleados();
   }
 
-  /** Bodegas de Inventario donde puede ingresar la mercadería recibida */
+  /** Bodegas de Inventario donde puede ingresar la mercadería recibida (cacheadas 2 min) */
   async getBodegas() {
-    try {
-      return await this.inventario.obtenerBodegas();
-    } catch (err) {
-      throw errorDeInventario(err, 'consultar las bodegas');
+    const ahora = Date.now();
+    if (this.cacheBodegas && this.cacheBodegas.expira > ahora) {
+      return this.cacheBodegas.data;
     }
+    if (this.enVueloBodegas) {
+      return this.enVueloBodegas;
+    }
+
+    const promesa = this.inventario
+      .obtenerBodegas()
+      .then((bodegas) => {
+        this.cacheBodegas = { data: bodegas, expira: Date.now() + 2 * 60 * 1000 };
+        return bodegas;
+      })
+      .catch((err) => {
+        throw errorDeInventario(err, 'consultar las bodegas');
+      })
+      .finally(() => {
+        this.enVueloBodegas = null;
+      });
+
+    this.enVueloBodegas = promesa;
+    return promesa;
   }
 
   /**

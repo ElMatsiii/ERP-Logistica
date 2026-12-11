@@ -30,9 +30,38 @@ import {
   cotizarEnvio,
   emitirGuiaDespacho,
   invalidarCache,
+  leerCacheSync,
 } from '../api/logisticaApi';
 import { StatusBadge } from './StatusBadge';
 import { ModalConfirmacion } from './ModalConfirmacion';
+
+/** Misma fórmula de dominio que server/src/domain/cubicacion.ts para cotización instantánea (0 ms) */
+function calcularTarifaLocalDesdeMatriz(
+  pesoCobradoKg: number,
+  comunaId: number,
+  tarifas: Array<{
+    comuna_id: number;
+    peso_desde_kg: number;
+    peso_hasta_kg: number;
+    precio_base: number;
+    precio_kg_adicional: number;
+  }>
+): number {
+  const candidatas = tarifas
+    .filter((t) => Number(t.comuna_id) === Number(comunaId) && Number(t.peso_desde_kg) <= pesoCobradoKg)
+    .sort((a, b) => Number(b.peso_hasta_kg) - Number(a.peso_hasta_kg));
+
+  const tarifa = candidatas[0];
+  if (!tarifa) {
+    if (pesoCobradoKg <= 2) return 4500;
+    return 4500 + Math.ceil(pesoCobradoKg - 2) * 1100;
+  }
+  const hasta = Number(tarifa.peso_hasta_kg);
+  const base = Number(tarifa.precio_base);
+  const adicional = Number(tarifa.precio_kg_adicional);
+  if (pesoCobradoKg <= hasta) return base;
+  return Math.round(base + Math.ceil(pesoCobradoKg - hasta) * adicional);
+}
 
 interface EmisionGuiaProps {
   onGuiaEmitida: (guia: GuiaDespacho) => void;
@@ -43,26 +72,42 @@ export const EmisionGuia: React.FC<EmisionGuiaProps> = ({
   onGuiaEmitida,
   onGoToTracking,
 }) => {
+  const otsIniciales = leerCacheSync<OTPicking[]>('pedidos_pendientes') ?? [];
+  const transpIniciales = leerCacheSync<Transportista[]>('transportistas') ?? [];
+  const otInicial =
+    otsIniciales.find((o) => o.estado === 'CERRADO' && !(o.guias && o.guias.length > 0)) ||
+    otsIniciales.find((o) => o.estado === 'CERRADO') ||
+    otsIniciales[0] ||
+    null;
 
-  // Estados para datos maestros
-  const [ots, setOts] = useState<OTPicking[]>([]);
-  const [transportistas, setTransportistas] = useState<Transportista[]>([]);
-  const [cargando, setCargando] = useState<boolean>(true);
+  // Estados para datos maestros (inicializados desde caché si existe para evitar parpadeo)
+  const [ots, setOts] = useState<OTPicking[]>(otsIniciales);
+  const [transportistas, setTransportistas] = useState<Transportista[]>(transpIniciales);
+  const [cargando, setCargando] = useState<boolean>(otsIniciales.length === 0 && transpIniciales.length === 0);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
 
   // Estados del formulario
-  const [otSeleccionadaId, setOtSeleccionadaId] = useState<string>('');
-  const [otActual, setOtActual] = useState<OTPicking | null>(null);
-  const [transportistaId, setTransportistaId] = useState<number>(1);
-  const [servicioId, setServicioId] = useState<number>(1);
+  const [otSeleccionadaId, setOtSeleccionadaId] = useState<string>(otInicial?.id ?? '');
+  const [otActual, setOtActual] = useState<OTPicking | null>(otInicial);
+  const [transportistaId, setTransportistaId] = useState<number>(transpIniciales[0]?.id ?? 1);
+  const [servicioId, setServicioId] = useState<number>(transpIniciales[0]?.servicios?.[0]?.id ?? 1);
 
   // Dimensiones del bulto para cubicación interactiva
-  const [dimensiones, setDimensiones] = useState<BultoInput>({
-    largo_cm: 50,
-    alto_cm: 40,
-    ancho_cm: 30,
-    peso_real_kg: 5.0,
-  });
+  const [dimensiones, setDimensiones] = useState<BultoInput>(() =>
+    otInicial?.empaque_sugerido
+      ? {
+          largo_cm: otInicial.empaque_sugerido.largo_cm,
+          alto_cm: otInicial.empaque_sugerido.alto_cm,
+          ancho_cm: otInicial.empaque_sugerido.ancho_cm,
+          peso_real_kg: otInicial.empaque_sugerido.peso_real_kg,
+        }
+      : {
+          largo_cm: 50,
+          alto_cm: 40,
+          ancho_cm: 30,
+          peso_real_kg: 5.0,
+        }
+  );
 
   // Estados de cálculo en tiempo real
   const [pesoVolumetrico, setPesoVolumetrico] = useState<number>(0);
@@ -146,9 +191,23 @@ export const EmisionGuia: React.FC<EmisionGuiaProps> = ({
     return () => clearInterval(intervalo);
   }, []);
 
-  // Al cambiar la OT seleccionada, obtener su detalle completo y empaque sugerido
+  // Al cambiar la OT seleccionada, usar directamente la OT enriquecida ya cargada (0 ms, sin waterfall).
+  // Solo se consulta GET /ots/:id si esa OT no trajera empaque_sugerido.
   useEffect(() => {
     if (!otSeleccionadaId) return;
+
+    const otLocal = ots.find((o) => o.id === otSeleccionadaId);
+    if (otLocal && otLocal.empaque_sugerido) {
+      setOtActual(otLocal);
+      setComunaDestino(otLocal.direccion?.comuna?.nombre || '');
+      setDimensiones({
+        largo_cm: otLocal.empaque_sugerido.largo_cm,
+        alto_cm: otLocal.empaque_sugerido.alto_cm,
+        ancho_cm: otLocal.empaque_sugerido.ancho_cm,
+        peso_real_kg: otLocal.empaque_sugerido.peso_real_kg,
+      });
+      return;
+    }
 
     let cancelado = false;
     const fetchDetalle = async () => {
@@ -158,7 +217,6 @@ export const EmisionGuia: React.FC<EmisionGuiaProps> = ({
         setOtActual(otDetalle);
         setComunaDestino(otDetalle.direccion?.comuna?.nombre || '');
 
-        // Si la OT tiene empaque sugerido, actualizar dimensiones
         if (otDetalle.empaque_sugerido) {
           setDimensiones({
             largo_cm: otDetalle.empaque_sugerido.largo_cm,
@@ -178,7 +236,7 @@ export const EmisionGuia: React.FC<EmisionGuiaProps> = ({
     return () => {
       cancelado = true;
     };
-  }, [otSeleccionadaId]);
+  }, [otSeleccionadaId, ots]);
 
   // Actualizar factor volumétrico según el transportista seleccionado
   useEffect(() => {
@@ -194,7 +252,8 @@ export const EmisionGuia: React.FC<EmisionGuiaProps> = ({
     }
   }, [transportistaId, transportistas]);
 
-  // Cálculo en tiempo real de Cubicación (Largo * Alto * Ancho / Factor) y Cotización
+  // Cálculo instantáneo (0 ms) de Cubicación, Cobertura y Tarifa desde la matriz precargada del backend.
+  // Al emitir la guía, el servidor vuelve a validar cobertura y tarifa de forma autoritativa.
   useEffect(() => {
     const largo = Number(dimensiones.largo_cm) || 0;
     const alto = Number(dimensiones.alto_cm) || 0;
@@ -208,36 +267,52 @@ export const EmisionGuia: React.FC<EmisionGuiaProps> = ({
     setPesoVolumetrico(vol);
     setPesoCobrado(cobrado);
 
-    // Cotización remota desde tarifas reales del backend con debounce (150ms)
-    if (otSeleccionadaId && transportistaId && servicioId && largo > 0 && alto > 0 && ancho > 0 && real > 0) {
-      setCotizando(true);
-      const timer = setTimeout(() => {
-        cotizarEnvio({
-          ot_id: otSeleccionadaId,
-          transportista_id: transportistaId,
-          servicio_id: servicioId,
-          bultos: [dimensiones],
-        })
-          .then((res) => {
-            setTieneCobertura(res.tiene_cobertura);
-            setTarifaEstimada(res.costo_estimado);
-          })
-          .catch(() => {
-            setTarifaEstimada(0);
-          })
-          .finally(() => {
-            setCotizando(false);
-          });
-      }, 150);
-
-      return () => {
-        clearTimeout(timer);
-      };
-    } else {
+    if (!otSeleccionadaId || !transportistaId || !servicioId || largo <= 0 || alto <= 0 || ancho <= 0 || real <= 0) {
       setTarifaEstimada(0);
       setCotizando(false);
+      return;
     }
-  }, [dimensiones, factorVolumetrico, otSeleccionadaId, transportistaId, servicioId]);
+
+    const transp = transportistas.find((t) => t.id === transportistaId);
+    const srv = transp?.servicios.find((s) => s.id === servicioId);
+    const comunaId = otActual?.direccion?.comuna_id;
+
+    // Si el servicio trae su matriz de coberturas y tarifas desde GET /transportistas, evaluar en 0 ms
+    if (srv && Array.isArray(srv.coberturas) && Array.isArray(srv.tarifas) && comunaId) {
+      const cubre = srv.coberturas.some(
+        (c) => Number(c.comuna_id) === Number(comunaId) && c.vigente
+      );
+      setTieneCobertura(cubre);
+      setTarifaEstimada(cubre ? calcularTarifaLocalDesdeMatriz(cobrado, comunaId, srv.tarifas) : 4900);
+      setCotizando(false);
+      return;
+    }
+
+    // Respaldo remoto solo si aún no está cargada la matriz
+    setCotizando(true);
+    const timer = setTimeout(() => {
+      cotizarEnvio({
+        ot_id: otSeleccionadaId,
+        transportista_id: transportistaId,
+        servicio_id: servicioId,
+        bultos: [dimensiones],
+      })
+        .then((res) => {
+          setTieneCobertura(res.tiene_cobertura);
+          setTarifaEstimada(res.costo_estimado);
+        })
+        .catch(() => {
+          setTarifaEstimada(0);
+        })
+        .finally(() => {
+          setCotizando(false);
+        });
+    }, 100);
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [dimensiones, factorVolumetrico, otSeleccionadaId, otActual, transportistaId, servicioId, transportistas]);
 
   // Manejo de emisión de guía
   const handleEmitirGuia = async (e: React.FormEvent) => {
