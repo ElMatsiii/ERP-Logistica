@@ -1,17 +1,21 @@
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
 import type { ConfigAuth } from './config/auth.config.js';
-import type { LogisticaController } from './controllers/logistica.controller.js';
+import { leerConfigModulos, type ConfigModulos } from './config/modulos.config.js';
+import { LogisticaController } from './controllers/logistica.controller.js';
 import { obtenerClienteRrhh, verificarRrhhConLimite, type ClienteRrhh } from './integrations/rrhh/index.js';
 import { checkDatabaseConnection } from './lib/prisma.js';
 import { crearAutenticar } from './middleware/auth.middleware.js';
 import { createLogisticaRouter } from './routes/logistica.routes.js';
+import { createModulosRouter } from './routes/modulos.routes.js';
 import { createSesionRouter } from './routes/sesion.routes.js';
 import { createVentasIntegrationRouter } from './routes/ventasIntegration.routes.js';
 import { SesionService } from './services/sesion.service.js';
 
 export interface OpcionesApp {
   configAuth: ConfigAuth;
+  /** Claves de servicio de otros módulos (MODULE_API_KEYS). Por defecto, se leen del entorno. */
+  configModulos?: ConfigModulos;
   /** Por defecto, el cliente según RRHH_MODO */
   clienteRrhh?: ClienteRrhh;
   /** Por defecto, checkDatabaseConnection (inyectable para tests sin BD) */
@@ -26,6 +30,9 @@ export interface OpcionesApp {
 export function crearApp(opciones: OpcionesApp): Express {
   const clienteRrhh = opciones.clienteRrhh ?? obtenerClienteRrhh();
   const verificarBd = opciones.verificarBd ?? checkDatabaseConnection;
+  const configModulos = opciones.configModulos ?? leerConfigModulos();
+  // Un solo controlador para las rutas de personas y las de otros módulos
+  const controller = opciones.controller ?? new LogisticaController();
   const clientUrl = opciones.clientUrl ?? 'http://localhost:5173';
 
   const sesion = new SesionService(clienteRrhh, opciones.configAuth);
@@ -74,10 +81,10 @@ export function crearApp(opciones: OpcionesApp): Express {
   app.use('/api/ventas-integration', createVentasIntegrationRouter());
 
   // Rutas de logística: todas exigen identificación (autenticar)
-  app.use(
-    '/api/logistica',
-    createLogisticaRouter({ autenticar, modoAuth: opciones.configAuth.modo, controller: opciones.controller })
-  );
+  app.use('/api/logistica', createLogisticaRouter({ autenticar, modoAuth: opciones.configAuth.modo, controller }));
+
+  // Rutas de solo lectura para otros módulos (backend a backend): clave de servicio, no login de personas
+  app.use('/api/modulos', createModulosRouter({ config: configModulos, controller }));
 
   // Manejador 404
   app.use((req, res) => {

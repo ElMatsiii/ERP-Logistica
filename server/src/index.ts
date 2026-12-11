@@ -6,6 +6,7 @@ import { obtenerClienteInventario } from './integrations/inventario/index.js';
 import { obtenerClienteVentas } from './integrations/ventas/index.js';
 import { obtenerClienteRrhh, verificarRrhhConLimite } from './integrations/rrhh/index.js';
 import { ConfigAuthError, leerConfigAuth, type ConfigAuth } from './config/auth.config.js';
+import { leerConfigModulos } from './config/modulos.config.js';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 dotenv.config({ path: path.resolve(process.cwd(), '../.env') });
@@ -26,7 +27,10 @@ try {
 const PORT = process.env.PORT || 3001;
 const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:5173';
 
-const app = crearApp({ configAuth, clientUrl: CLIENT_URL });
+// Claves de otros módulos (MODULE_API_KEYS): si faltan, solo /api/modulos responde 503
+const configModulos = leerConfigModulos();
+
+const app = crearApp({ configAuth, configModulos, clientUrl: CLIENT_URL });
 
 // Iniciar servidor
 app.listen(PORT, async () => {
@@ -35,6 +39,10 @@ app.listen(PORT, async () => {
   console.log(`[INFO] Origen permitido CORS: ${CLIENT_URL}`);
   console.log(`[INFO] Autenticación: AUTH_MODO=${configAuth.modo} (token válido por ${configAuth.jwtExpiresInSeg / 3600} h)`);
   for (const advertencia of configAuth.advertencias) console.warn(`[WARN] ${advertencia}`);
+  if (configModulos.claves.size > 0) {
+    console.log(`[INFO] Rutas entre módulos habilitadas para: ${[...configModulos.claves.keys()].join(', ')}`);
+  }
+  for (const advertencia of configModulos.advertencias) console.warn(`[WARN] ${advertencia}`);
   console.log('======================================================');
 
   const dbOk = await checkDatabaseConnection();
