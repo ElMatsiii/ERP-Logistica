@@ -6,7 +6,7 @@ import {
   type ClienteVentas,
   type PedidoPagadoVentas,
 } from '../integrations/ventas/index.js';
-import type { CrearOtDesdePedidoVentasData } from '../repositories/logistica.repository.js';
+import { soloOtsDeVentas, type CrearOtDesdePedidoVentasData } from '../repositories/logistica.repository.js';
 import { SincronizacionVentasService } from './sincronizacionVentas.service.js';
 import { ValidationError } from './errores.js';
 
@@ -237,5 +237,63 @@ describe('SincronizacionVentasService (pull idempotente Ventas -> Logística)', 
     const res = await service.sincronizarPedidosPagados();
     assert.equal(paginasSolicitadas, 2);
     assert.equal(res.creadas.length, 2);
+  });
+
+  it('sincronizarAutomatica respeta cooldown, deduplica llamadas concurrentes e importa pedidos con pagado_en null', async () => {
+    const { repo } = crearRepoEnMemoria();
+    let llamadasVentas = 0;
+
+    const cliente: ClienteVentas = {
+      modo: 'real',
+      verificarConexion: async () => ({ modo: 'real', ok: true, url: 'http://localhost:5000', latencia_ms: 1 }),
+      listarPedidosPagados: async (filtros) => {
+        llamadasVentas++;
+        // La sincronización automática consulta sin filtro `desde` para incluir pedidos con pagado_en = null
+        assert.equal(filtros?.desde, undefined);
+        await new Promise((r) => setTimeout(r, 15));
+        return {
+          success: true,
+          total: 1,
+          limit: 200,
+          offset: 0,
+          pedidos: [crearPedidoBase({ id_pedido: 55, pagado_en: null })],
+        };
+      },
+      obtenerPedido: async () => crearPedidoBase({ id_pedido: 55, pagado_en: null }),
+    };
+
+    const service = new SincronizacionVentasService(repo, cliente, crearOperadoresMock());
+
+    // Dos llamadas concurrentes comparten una sola petición HTTP a Ventas (single-flight)
+    const [r1, r2] = await Promise.all([
+      service.sincronizarAutomatica({ cooldownMs: 10_000 }),
+      service.sincronizarAutomatica({ cooldownMs: 10_000 }),
+    ]);
+    assert.equal(llamadasVentas, 1);
+    assert.equal(r1?.creadas.length, 1);
+    assert.equal(r1?.creadas[0].ot_id, 'OT-V-55');
+    assert.equal(r2?.creadas[0].ot_id, 'OT-V-55');
+
+    // Dentro del cooldown no vuelve a llamar a Ventas
+    const r3 = await service.sincronizarAutomatica({ cooldownMs: 10_000 });
+    assert.equal(r3, null);
+    assert.equal(llamadasVentas, 1);
+
+    // Con forzar=true vuelve a consultar e idempotencia omite el ya existente
+    const r4 = await service.sincronizarAutomatica({ forzar: true, cooldownMs: 10_000 });
+    assert.equal(llamadasVentas, 2);
+    assert.equal(r4?.creadas.length, 0);
+    assert.equal(r4?.omitidos_existentes.length, 1);
+  });
+
+  it('soloOtsDeVentas es false por defecto y solo se activa con VENTAS_SOLO_OTS_REALES=true|1|si', () => {
+    assert.equal(soloOtsDeVentas({}), false);
+    assert.equal(soloOtsDeVentas({ VENTAS_SOLO_OTS_REALES: '' }), false);
+    assert.equal(soloOtsDeVentas({ VENTAS_SOLO_OTS_REALES: 'false' }), false);
+    assert.equal(soloOtsDeVentas({ VENTAS_SOLO_OTS_REALES: '0' }), false);
+    assert.equal(soloOtsDeVentas({ VENTAS_SOLO_OTS_REALES: 'true' }), true);
+    assert.equal(soloOtsDeVentas({ VENTAS_SOLO_OTS_REALES: ' TRUE ' }), true);
+    assert.equal(soloOtsDeVentas({ VENTAS_SOLO_OTS_REALES: '1' }), true);
+    assert.equal(soloOtsDeVentas({ VENTAS_SOLO_OTS_REALES: 'si' }), true);
   });
 });

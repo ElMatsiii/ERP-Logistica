@@ -228,14 +228,17 @@ Siguiendo el handoff entregado por Ventas (`handoff-pedidos-pagados-logistica.md
 
 | Variable | Valor |
 |---|---|
-| `VENTAS_API_URL` | URL base del backend de Ventas (`http://localhost:5000` o `http://localhost:8080`). Vacía = cliente **SIMULADO** sin red. |
+| `VENTAS_API_URL` | URL base del backend de Ventas (`http://localhost:5000` o `http://localhost:8080`). Obligatoria en runtime: si queda vacía **no hay fallback a mock** y responde `503`. |
 | `VENTAS_API_KEY` | Clave de servicio (`LOGISTICA_INTEGRATION_API_KEY` de Ventas), enviada como `Authorization: Bearer <clave>`. |
 | `VENTAS_TIMEOUT_MS` | Tiempo máximo de espera por llamada en ms (por defecto `8000`). |
+| `VENTAS_SYNC_INTERVALO_MS` | Intervalo en ms para el timer de sincronización automática en el servidor. Por defecto `0` (desactivado para no escribir OTs en Neon al correr `npm run dev`); en la demo configurar p. ej. `30000`. |
+| `VENTAS_SOLO_OTS_REALES` | `false` por defecto (lista todas las OTs pendientes en `log_ot_picking`). `true` filtra Emisión únicamente a OTs con prefijo `OT-V-` importadas desde Ventas. |
+| `VENTAS_MODO` | Opcional. Solo `simulado` (con `VENTAS_API_URL` vacía) habilita el cliente en memoria para pruebas automatizadas. |
 
 ### Endpoints internos en Logística (requieren sesión RRHH)
-- `GET /api/logistica/integraciones/ventas`: reporta el modo del cliente (`real` o `simulado`) y el estado de `GET /api/health` de Ventas (`503` si no responde).
+- `GET /api/logistica/integraciones/ventas`: reporta el modo del cliente (`real` o `simulado`) y el estado de `GET /api/health` de Ventas (`503` si no está configurado o no responde).
 - `POST /api/logistica/integraciones/ventas/sincronizar` (permiso `EMITIR_GUIA`): ejecuta el pull paginado (`GET /api/integracion/logistica/pedidos?estado=pagada&limit=200&productos=true`), resuelve la comuna contra `log_comuna`, valida un operador disponible en RRHH y crea de forma atómica e idempotente (`id_pedido` / `OT-V-<id_pedido>`) la dirección y OT correspondiente.
-- Desde la pantalla **Emisión de Guía de Despacho**, el botón **Sincronizar Pedidos de Ventas** invoca este endpoint y actualiza el selector de OTs al instante.
+- Cuando `VENTAS_SYNC_INTERVALO_MS > 0`, el servidor ejecuta este pull periódicamente en segundo plano y el frontend refresca `GET /api/logistica/pedidos-pendientes` en modo solo lectura (sin disparar pulls a Ventas por cada pestaña).
 
 ### Decisiones de contrato acordadas con Ventas
 - **D1 (`envio_seleccionado` en `null`):** aceptado; Logística asigna `transportista_id` y `servicio_id` al emitir la Guía de Despacho.

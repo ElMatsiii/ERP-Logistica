@@ -186,7 +186,7 @@ export async function fetchPedidosPendientes(forceRefresh = false): Promise<OTPi
   return conCache(
     'pedidos_pendientes',
     () => solicitar<OTPicking[]>(`${API_BASE}/pedidos-pendientes`, { mensajeError: 'Error al obtener órdenes de trabajo pendientes' }),
-    20 * 1000, // 20 segundos de caché para navegación fluida entre pestañas
+    15 * 1000,
     forceRefresh
   );
 }
@@ -378,43 +378,6 @@ export async function fetchHistorialRecepciones(forceRefresh = false): Promise<R
     20 * 1000,
     forceRefresh
   );
-}
-
-export interface ResultadoSincronizacionVentas {
-  mensaje: string;
-  modo_ventas: 'real' | 'simulado';
-  consultados: number;
-  creadas: Array<{
-    ot_id: string;
-    id_pedido: number;
-    estado: string;
-    cliente_nombre: string | null;
-    comuna: string;
-    total_unidades: number;
-    pagado_en: string | null;
-  }>;
-  omitidos_existentes: Array<{ id_pedido: number; ot_id: string }>;
-  rechazados: Array<{ id_pedido: number; motivo: string }>;
-  ultimo_pagado_en: string | null;
-}
-
-/**
- * Consulta pedidos pagados desde la API de Ventas e importa de forma idempotente nuevas OTs.
- */
-export async function sincronizarPedidosVentas(payload?: {
-  desde?: string;
-  hasta?: string;
-}): Promise<ResultadoSincronizacionVentas> {
-  const data = await solicitar<ResultadoSincronizacionVentas>(
-    `${API_BASE}/integraciones/ventas/sincronizar`,
-    {
-      method: 'POST',
-      body: payload ?? {},
-      mensajeError: 'Error al sincronizar pedidos pagados desde Ventas',
-    }
-  );
-  invalidarCache('pedidos_pendientes');
-  return data;
 }
 
 /** KPIs operativos y gerenciales del módulo (solo Coordinador General) */

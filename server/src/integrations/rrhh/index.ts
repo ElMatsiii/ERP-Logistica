@@ -13,29 +13,24 @@ export { rolLogisticaDesde, traducirRolRrhh, rolesRrhhPara } from './roles.js';
 export { verificarRrhhConLimite, LIMITE_HEALTH_RRHH_MS } from './salud.js';
 
 /**
- * Elige el cliente según RRHH_MODO:
- * - bd       -> lee el esquema rrhh de la BD del curso (solo SELECT).
- * - simulado -> datos en memoria, no toca la BD. Es el valor por defecto si la variable
- *               está vacía o no se reconoce.
+ * Elige el cliente según RRHH_MODO (sin fallback silencioso a datos simulados):
+ * - bd (o vacío, valor por defecto) -> lee el esquema rrhh real de la BD del curso (solo SELECT).
+ * - simulado (explícito, solo tests) -> datos en memoria, no toca la BD.
  */
 export function crearClienteRrhh(env: NodeJS.ProcessEnv = process.env, db: EjecutorSql = prisma): ClienteRrhh {
   const modo = env.RRHH_MODO?.trim().toLowerCase() ?? '';
 
-  if (modo === 'bd') {
+  if (modo === '' || modo === 'bd') {
     console.log('[RRHH] Modo BD: se lee el esquema rrhh de la BD del curso (solo lectura).');
     return new ClienteRrhhBd(db);
   }
 
-  if (modo !== 'simulado') {
-    console.warn(
-      modo
-        ? `[RRHH] RRHH_MODO="${env.RRHH_MODO}" no es válido (use "bd" o "simulado"): se usa el cliente SIMULADO.`
-        : '[RRHH] RRHH_MODO vacío: se usa el cliente SIMULADO (no se lee el esquema rrhh).'
-    );
-  } else {
-    console.log('[RRHH] Modo SIMULADO: empleados de prueba en memoria (no se lee el esquema rrhh).');
+  if (modo === 'simulado') {
+    console.log('[RRHH] Modo SIMULADO explícito: empleados de prueba en memoria (solo tests).');
+    return new ClienteRrhhSimulado();
   }
-  return new ClienteRrhhSimulado();
+
+  throw new Error(`RRHH_MODO="${env.RRHH_MODO}" no es válido. Use "bd" (o "simulado" solo en pruebas).`);
 }
 
 let instancia: ClienteRrhh | null = null;

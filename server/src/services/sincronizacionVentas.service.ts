@@ -86,6 +86,8 @@ export class SincronizacionVentasService {
   private readonly clienteVentasInjected?: ClienteVentas;
   private readonly operadoresService: OperadoresService;
   private ultimoPagadoEnMemoria: string | null = null;
+  private ultimoIntentoAutomaticoMs = 0;
+  private enCursoAutomatica: Promise<ResultadoSincronizacionVentas | null> | null = null;
 
   constructor(
     repository?: LogisticaRepository,
@@ -103,6 +105,42 @@ export class SincronizacionVentasService {
 
   obtenerUltimoPagadoEn(): string | null {
     return this.ultimoPagadoEnMemoria;
+  }
+
+  /**
+   * Sincronización automática con deduplicación (single-flight) y cooldown corto.
+   * Consulta siempre sin filtro `desde` para no omitir pedidos con `pagado_en = null`
+   * (la idempotencia por `id_pedido` en `log_ot_picking` impide duplicados).
+   */
+  async sincronizarAutomatica(opciones: {
+    forzar?: boolean;
+    cooldownMs?: number;
+    usuario_sesion_id_empleado?: number;
+  } = {}): Promise<ResultadoSincronizacionVentas | null> {
+    const cooldownMs = opciones.cooldownMs ?? 15_000;
+    const ahora = Date.now();
+
+    if (this.enCursoAutomatica) {
+      return this.enCursoAutomatica;
+    }
+
+    if (!opciones.forzar && this.ultimoIntentoAutomaticoMs > 0 && ahora - this.ultimoIntentoAutomaticoMs < cooldownMs) {
+      return null;
+    }
+
+    const promesa = this.sincronizarPedidosPagados({
+      usuario_sesion_id_empleado: opciones.usuario_sesion_id_empleado,
+    })
+      .then((res) => {
+        this.ultimoIntentoAutomaticoMs = Date.now();
+        return res;
+      })
+      .finally(() => {
+        this.enCursoAutomatica = null;
+      });
+
+    this.enCursoAutomatica = promesa;
+    return promesa;
   }
 
   async sincronizarPedidosPagados(

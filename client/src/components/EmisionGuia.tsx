@@ -14,7 +14,6 @@ import {
   Layers,
   Sparkles,
   RefreshCw,
-  Download,
 } from 'lucide-react';
 import {
   OTPicking,
@@ -30,9 +29,7 @@ import {
   fetchTransportistas,
   cotizarEnvio,
   emitirGuiaDespacho,
-  sincronizarPedidosVentas,
   invalidarCache,
-  type ResultadoSincronizacionVentas,
 } from '../api/logisticaApi';
 import { StatusBadge } from './StatusBadge';
 import { ModalConfirmacion } from './ModalConfirmacion';
@@ -83,12 +80,7 @@ export const EmisionGuia: React.FC<EmisionGuiaProps> = ({
   const [stockReciente, setStockReciente] = useState<ConfirmacionStock | null>(null);
   const [modalAbierto, setModalAbierto] = useState<boolean>(false);
 
-  // Estados de sincronización pull desde Ventas
-  const [sincronizandoVentas, setSincronizandoVentas] = useState<boolean>(false);
-  const [resultadoSyncVentas, setResultadoSyncVentas] = useState<ResultadoSincronizacionVentas | null>(null);
-  const [errorSyncVentas, setErrorSyncVentas] = useState<string | null>(null);
-
-  // Cargar lista inicial de OTs y Transportistas
+  // Cargar lista inicial de OTs (sincronizadas automáticamente desde Ventas) y Transportistas
   const cargarDatos = async (forzar?: boolean | unknown) => {
     const f = forzar === true;
     try {
@@ -101,14 +93,17 @@ export const EmisionGuia: React.FC<EmisionGuiaProps> = ({
       setOts(listaOts);
       setTransportistas(listaTransp);
 
-      // Preseleccionar la primera OT disponible si no hay seleccionada
-      if (listaOts.length > 0 && !otSeleccionadaId) {
-        // Preferir una OT que se pueda despachar (CERRADO o PARCIAL y sin guía)
+      // Preseleccionar una OT disponible si no hay seleccionada o la actual ya no está pendiente
+      const actualSiguePendiente = listaOts.some((o) => o.id === otSeleccionadaId);
+      if (listaOts.length > 0 && (!otSeleccionadaId || !actualSiguePendiente)) {
         const otCerrada =
           listaOts.find((o) => o.estado === 'CERRADO' && !(o.guias && o.guias.length > 0)) ||
           listaOts.find((o) => o.estado === 'CERRADO') ||
           listaOts[0];
         setOtSeleccionadaId(otCerrada.id);
+      } else if (listaOts.length === 0) {
+        setOtSeleccionadaId('');
+        setOtActual(null);
       }
 
       // Preseleccionar transportista
@@ -128,6 +123,27 @@ export const EmisionGuia: React.FC<EmisionGuiaProps> = ({
 
   useEffect(() => {
     cargarDatos();
+
+    // Actualización silenciosa periódica para reflejar automáticamente nuevos pedidos pagados de Ventas
+    const intervalo = setInterval(() => {
+      fetchPedidosPendientes(true)
+        .then((listaOts) => {
+          setOts(listaOts);
+          setOtSeleccionadaId((prev) => {
+            if (listaOts.length === 0) return '';
+            if (prev && listaOts.some((o) => o.id === prev)) return prev;
+            const otCerrada =
+              listaOts.find((o) => o.estado === 'CERRADO' && !(o.guias && o.guias.length > 0)) ||
+              listaOts[0];
+            return otCerrada.id;
+          });
+        })
+        .catch(() => {
+          // Silencioso en polling de fondo para no interrumpir la captura del formulario
+        });
+    }, 30_000);
+
+    return () => clearInterval(intervalo);
   }, []);
 
   // Al cambiar la OT seleccionada, obtener su detalle completo y empaque sugerido
@@ -192,10 +208,7 @@ export const EmisionGuia: React.FC<EmisionGuiaProps> = ({
     setPesoVolumetrico(vol);
     setPesoCobrado(cobrado);
 
-    // Estimación inmediata local
-    setTarifaEstimada((prev) => (prev > 0 ? prev : 4500 + Math.max(0, Math.ceil(cobrado - 2) * 1100)));
-
-    // Cotización remota con debounce (150ms) si los datos mínimos están presentes
+    // Cotización remota desde tarifas reales del backend con debounce (150ms)
     if (otSeleccionadaId && transportistaId && servicioId && largo > 0 && alto > 0 && ancho > 0 && real > 0) {
       setCotizando(true);
       const timer = setTimeout(() => {
@@ -210,8 +223,7 @@ export const EmisionGuia: React.FC<EmisionGuiaProps> = ({
             setTarifaEstimada(res.costo_estimado);
           })
           .catch(() => {
-            // Si falla cotización remota, estimar localmente
-            setTarifaEstimada(4500 + Math.max(0, Math.ceil(cobrado - 2) * 1100));
+            setTarifaEstimada(0);
           })
           .finally(() => {
             setCotizando(false);
@@ -222,6 +234,7 @@ export const EmisionGuia: React.FC<EmisionGuiaProps> = ({
         clearTimeout(timer);
       };
     } else {
+      setTarifaEstimada(0);
       setCotizando(false);
     }
   }, [dimensiones, factorVolumetrico, otSeleccionadaId, transportistaId, servicioId]);
@@ -279,31 +292,12 @@ export const EmisionGuia: React.FC<EmisionGuiaProps> = ({
       onGuiaEmitida(res.guia);
 
       // Recargar lista de OTs para reflejar cualquier cambio
-      cargarDatos();
+      cargarDatos(true);
     } catch (err: any) {
       console.error('Error al emitir guía:', err);
       setErrorEmision(err.message || 'Error transaccional al emitir guía.');
     } finally {
       setEmitirCargando(false);
-    }
-  };
-
-  const handleSincronizarVentas = async () => {
-    try {
-      setSincronizandoVentas(true);
-      setErrorSyncVentas(null);
-      setResultadoSyncVentas(null);
-      const res = await sincronizarPedidosVentas();
-      setResultadoSyncVentas(res);
-      invalidarCache('pedidos_pendientes');
-      await cargarDatos(true);
-      if (res.creadas.length > 0) {
-        setOtSeleccionadaId(res.creadas[0].ot_id);
-      }
-    } catch (err: any) {
-      setErrorSyncVentas(err?.message || 'No se pudieron sincronizar pedidos desde Ventas.');
-    } finally {
-      setSincronizandoVentas(false);
     }
   };
 
@@ -336,81 +330,19 @@ export const EmisionGuia: React.FC<EmisionGuiaProps> = ({
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
-          <button
-            type="button"
-            onClick={handleSincronizarVentas}
-            disabled={sincronizandoVentas || cargando}
-            className="inline-flex items-center space-x-2 px-3.5 py-2 text-xs font-semibold text-white bg-[#e52521] hover:bg-red-700 disabled:opacity-60 rounded-lg shadow-sm transition-all"
-          >
-            <Download className={`w-3.5 h-3.5 ${sincronizandoVentas ? 'animate-pulse' : ''}`} />
-            <span>{sincronizandoVentas ? 'Sincronizando Ventas...' : 'Sincronizar Pedidos de Ventas'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              invalidarCache();
-              cargarDatos(true);
-            }}
-            disabled={cargando}
-            className="inline-flex items-center space-x-2 px-3 py-2 text-xs font-semibold text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 shadow-sm transition-all"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${cargando ? 'animate-spin' : ''}`} />
-            <span>Actualizar Datos</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            invalidarCache();
+            cargarDatos(true);
+          }}
+          disabled={cargando}
+          className="inline-flex items-center space-x-2 px-3 py-2 text-xs font-semibold text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 shadow-sm transition-all self-start md:self-auto"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${cargando ? 'animate-spin' : ''}`} />
+          <span>Actualizar Datos</span>
+        </button>
       </div>
-
-      {errorSyncVentas && (
-        <div className="mb-6 p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm flex items-start justify-between gap-3">
-          <div className="flex items-start space-x-3">
-            <XCircle className="w-5 h-5 text-rose-600 flex-shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold">Error al sincronizar con Ventas</p>
-              <p className="text-xs mt-0.5">{errorSyncVentas}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setErrorSyncVentas(null)}
-            className="text-xs font-semibold text-rose-700 hover:underline"
-          >
-            Cerrar
-          </button>
-        </div>
-      )}
-
-      {resultadoSyncVentas && (
-        <div className="mb-6 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm flex items-start justify-between gap-3">
-          <div className="flex items-start space-x-3">
-            <CheckCircle className="w-5 h-5 text-emerald-600 flex-shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold">{resultadoSyncVentas.mensaje}</p>
-              <p className="text-xs text-emerald-800 mt-0.5">
-                Consultados: {resultadoSyncVentas.consultados} · Nuevas OTs: {resultadoSyncVentas.creadas.length} · Ya existentes: {resultadoSyncVentas.omitidos_existentes.length}
-                {resultadoSyncVentas.rechazados.length > 0 && ` · Observados: ${resultadoSyncVentas.rechazados.length}`}
-              </p>
-              {resultadoSyncVentas.rechazados.length > 0 && (
-                <ul className="mt-2 space-y-0.5 text-xs text-amber-800 list-disc list-inside">
-                  {resultadoSyncVentas.rechazados.slice(0, 5).map((r) => (
-                    <li key={r.id_pedido}>
-                      Pedido #{r.id_pedido}: {r.motivo}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setResultadoSyncVentas(null)}
-            className="text-xs font-semibold text-emerald-800 hover:underline"
-          >
-            Cerrar
-          </button>
-        </div>
-      )}
 
       {errorCarga && (
         <div className="mb-6 p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm flex items-start space-x-3">
@@ -450,13 +382,18 @@ export const EmisionGuia: React.FC<EmisionGuiaProps> = ({
               <select
                 value={otSeleccionadaId}
                 onChange={(e) => setOtSeleccionadaId(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#e52521] focus:border-transparent transition-all shadow-sm"
+                disabled={ots.length === 0}
+                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#e52521] focus:border-transparent transition-all shadow-sm disabled:opacity-60"
               >
-                {ots.map((ot) => (
-                  <option key={ot.id} value={ot.id}>
-                    {ot.id} — Pedido {ot.id_pedido} ({ot.estado}) - {ot.cliente_nombre || 'Cliente'}
-                  </option>
-                ))}
+                {ots.length === 0 ? (
+                  <option value="">No hay pedidos pagados pendientes de despacho</option>
+                ) : (
+                  ots.map((ot) => (
+                    <option key={ot.id} value={ot.id}>
+                      {ot.id} — Pedido {ot.id_pedido} ({ot.estado}) - {ot.cliente_nombre || 'Cliente'}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 

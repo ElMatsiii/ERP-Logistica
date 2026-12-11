@@ -50,8 +50,13 @@ const PEDIDO_DEMO: PedidoPagadoVentas = {
 };
 
 describe('Cliente Ventas (HTTP y Simulado)', () => {
-  it('crearClienteVentas elige simulado cuando VENTAS_API_URL esta vacia y real cuando trae URL', () => {
-    const sim = crearClienteVentas({ VENTAS_API_URL: '' });
+  it('crearClienteVentas sin VENTAS_API_URL rechaza sin datos mock y con URL usa el real', async () => {
+    const sinUrl = crearClienteVentas({ VENTAS_API_URL: '' });
+    assert.equal(sinUrl.modo, 'real');
+    assert.equal((await sinUrl.verificarConexion()).ok, false);
+    await assert.rejects(() => sinUrl.listarPedidosPagados(), VentasError);
+
+    const sim = crearClienteVentas({ VENTAS_MODO: 'simulado' });
     assert.equal(sim.modo, 'simulado');
 
     const real = crearClienteVentas({

@@ -11,6 +11,7 @@ import { createModulosRouter } from './routes/modulos.routes.js';
 import { createSesionRouter } from './routes/sesion.routes.js';
 import { createVentasIntegrationRouter } from './routes/ventasIntegration.routes.js';
 import { SesionService } from './services/sesion.service.js';
+import type { SincronizacionVentasService } from './services/sincronizacionVentas.service.js';
 
 export interface OpcionesApp {
   configAuth: ConfigAuth;
@@ -20,6 +21,8 @@ export interface OpcionesApp {
   clienteRrhh?: ClienteRrhh;
   /** Por defecto, checkDatabaseConnection (inyectable para tests sin BD) */
   verificarBd?: () => Promise<boolean>;
+  /** Instancia compartida para sincronización automática con Ventas */
+  sincronizacionVentas?: SincronizacionVentasService;
   /** Solo para tests */
   controller?: LogisticaController;
   clientUrl?: string;
@@ -32,7 +35,8 @@ export function crearApp(opciones: OpcionesApp): Express {
   const verificarBd = opciones.verificarBd ?? checkDatabaseConnection;
   const configModulos = opciones.configModulos ?? leerConfigModulos();
   // Un solo controlador para las rutas de personas y las de otros módulos
-  const controller = opciones.controller ?? new LogisticaController();
+  const controller =
+    opciones.controller ?? new LogisticaController(undefined, undefined, opciones.sincronizacionVentas);
   const clientUrl = opciones.clientUrl ?? 'http://localhost:5173';
 
   const sesion = new SesionService(clienteRrhh, opciones.configAuth);

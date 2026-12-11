@@ -1,18 +1,6 @@
 import { prisma } from '../lib/prisma.js';
-import { obtenerClienteRrhh, RrhhError, type ClienteRrhh, type EmpleadoSeleccionable } from '../integrations/rrhh/index.js';
+import { obtenerClienteRrhh, type ClienteRrhh, type EmpleadoSeleccionable } from '../integrations/rrhh/index.js';
 import { EstadoOT, Prisma } from '@prisma/client';
-import {
-  mockOts,
-  mockTransportistas,
-  mockServicios,
-  mockCoberturas,
-  mockTarifas,
-  mockGuias,
-  mockDirecciones,
-  mockComprasOc,
-  mockRecepciones,
-  mockComunas,
-} from './fallbackData.js';
 
 export interface FiltrosTracking {
   estado?: string;
@@ -54,9 +42,18 @@ export interface EmisionGuiaData {
 }
 
 /**
- * true si Prisma no pudo llegar a la base (servidor caído, URL mala). Solo en ese caso
- * las lecturas usan los datos en memoria; cualquier otro error (FK, UNIQUE, datos) se propaga.
- * Las escrituras nunca usan memoria: el servicio usa esta función para responder 503.
+ * Controla si Emisión lista únicamente OTs importadas desde Ventas (prefijo OT-V-).
+ * Por defecto es `false` para mantener visibles las OTs existentes en `log_ot_picking`
+ * cuando el módulo de Ventas no está levantado. Activar con VENTAS_SOLO_OTS_REALES=true.
+ */
+export function soloOtsDeVentas(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = env.VENTAS_SOLO_OTS_REALES?.trim().toLowerCase();
+  return raw === 'true' || raw === '1' || raw === 'si';
+}
+
+/**
+ * true si Prisma no pudo llegar a la base (servidor caído, URL mala).
+ * Los servicios y controladores usan esta función para responder 503 sin usar datos mock.
  */
 export function esErrorDeConexion(err: unknown): boolean {
   if (err instanceof Prisma.PrismaClientInitializationError) return true;
@@ -118,11 +115,6 @@ export interface CrearOtDesdePedidoVentasData {
     cant_recolectada: number;
   }>;
 }
-
-/** Respaldo cuando la BD no responde: el empleado real #23 (LOG_DESPACHO), tal como aparece en rrhh.empleado */
-const EMPLEADOS_FALLBACK = [
-  { id_empleado: 23, nombre: 'Maximo Sazo', cargo: 'Sin cargo vigente' },
-];
 
 /**
  * Estados de OC que admiten recepciones. Son los únicos que muestran las vistas de Compras
@@ -211,17 +203,9 @@ const SQL_OC_COMPRAS = Prisma.sql`
     WHERE d.id_oc = oc.id_oc
   ) det ON true`;
 
-/**
- * Error de conexión con la BD, también cuando llega envuelto por el adaptador de RRHH
- * (RrhhError conserva el error original de Prisma en `cause`).
- */
-function esErrorDeConexionRrhh(err: unknown): boolean {
-  return esErrorDeConexion(err instanceof RrhhError ? err.cause : err);
-}
-
 export class LogisticaRepository {
   /**
-   * Lecturas de rrhh.empleado: siempre a través del adaptador (integrations/rrhh), que respeta RRHH_MODO.
+   * Lecturas de rrhh.empleado: siempre a través del adaptador (integrations/rrhh), que lee el esquema rrhh real.
    * Se resuelve en el primer uso para que ya esté cargado el .env.
    */
   constructor(private readonly clienteRrhh?: ClienteRrhh) {}
@@ -229,13 +213,6 @@ export class LogisticaRepository {
   private get rrhh(): ClienteRrhh {
     return this.clienteRrhh ?? obtenerClienteRrhh();
   }
-
-  private fallbackOts = [...mockOts];
-  private fallbackGuias = [...mockGuias];
-  private fallbackIncidencias: Array<{ id: number; guia_id: string; tipo: string; fecha_registro: Date; descripcion: string; evento_tracking_id: number; id_caso_postventa: number | null; resuelta: boolean }> = [];
-  private fallbackCompras = [...mockComprasOc];
-  /** Solo para lecturas sin base (historial, guía repetida): las actas nunca se guardan en memoria */
-  private fallbackRecepciones = [...mockRecepciones];
 
   // Caches en memoria para acelerar cotizaciones y navegación
   private cacheTransportistas: any[] | null = null;
@@ -246,10 +223,6 @@ export class LogisticaRepository {
   private cacheTarifas = new Map<string, { data: any; expira: number }>();
   private cacheComunasOt = new Map<string, { comuna_id: number; comuna_nombre: string | null }>();
 
-  getFallbackGuias() {
-    return this.fallbackGuias;
-  }
-
   /**
    * Obtiene la lista de comunas registradas (con caché en memoria).
    */
@@ -258,17 +231,13 @@ export class LogisticaRepository {
     if (this.cacheComunas && this.cacheComunasExpira > ahora) {
       return this.cacheComunas;
     }
-    try {
-      const resultado = await prisma.log_comuna.findMany({
-        include: { region: true },
-        orderBy: { nombre: 'asc' },
-      });
-      this.cacheComunas = resultado;
-      this.cacheComunasExpira = ahora + 5 * 60 * 1000;
-      return resultado;
-    } catch (err) {
-      return mockComunas;
-    }
+    const resultado = await prisma.log_comuna.findMany({
+      include: { region: true },
+      orderBy: { nombre: 'asc' },
+    });
+    this.cacheComunas = resultado;
+    this.cacheComunasExpira = ahora + 5 * 60 * 1000;
+    return resultado;
   }
 
   /**
@@ -282,110 +251,93 @@ export class LogisticaRepository {
       const c = this.cacheComunasOt.get(otId)!;
       return { existe: true, comuna_id: c.comuna_id, comuna_nombre: c.comuna_nombre };
     }
-    try {
-      const ot = await prisma.log_ot_picking.findUnique({
-        where: { id: otId },
-        select: {
-          id: true,
-          direccion: {
-            select: {
-              comuna_id: true,
-              comuna: {
-                select: { nombre: true },
-              },
+    const ot = await prisma.log_ot_picking.findUnique({
+      where: { id: otId },
+      select: {
+        id: true,
+        direccion: {
+          select: {
+            comuna_id: true,
+            comuna: {
+              select: { nombre: true },
             },
           },
         },
-      });
-      if (!ot) return { existe: false, comuna_id: null, comuna_nombre: null };
-      const comunaId = ot.direccion?.comuna_id ?? null;
-      const comunaNombre = ot.direccion?.comuna?.nombre ?? null;
-      if (comunaId) this.cacheComunasOt.set(otId, { comuna_id: comunaId, comuna_nombre: comunaNombre });
-      return { existe: true, comuna_id: comunaId, comuna_nombre: comunaNombre };
-    } catch (err) {
-      const fb = this.fallbackOts.find((o) => o.id === otId);
-      if (!fb) return { existe: false, comuna_id: null, comuna_nombre: null };
-      const comunaId = fb.direccion?.comuna_id ?? null;
-      const comunaNombre = fb.direccion?.comuna?.nombre ?? null;
-      if (comunaId) this.cacheComunasOt.set(otId, { comuna_id: comunaId, comuna_nombre: comunaNombre });
-      return { existe: true, comuna_id: comunaId, comuna_nombre: comunaNombre };
-    }
+      },
+    });
+    if (!ot) return { existe: false, comuna_id: null, comuna_nombre: null };
+    const comunaId = ot.direccion?.comuna_id ?? null;
+    const comunaNombre = ot.direccion?.comuna?.nombre ?? null;
+    if (comunaId) this.cacheComunasOt.set(otId, { comuna_id: comunaId, comuna_nombre: comunaNombre });
+    return { existe: true, comuna_id: comunaId, comuna_nombre: comunaNombre };
   }
 
   /**
-   * Obtiene la lista de órdenes de trabajo disponibles (picking) con datos de cliente y dirección.
+   * Órdenes de trabajo pendientes sin guía emitida (un pedido se despacha en una sola guía).
+   * Si VENTAS_SOLO_OTS_REALES=true, filtra únicamente OTs importadas desde Ventas (prefijo OT-V-).
    */
-  /** OT que todavía no tienen guía (un pedido se despacha en una sola guía). */
   async getPedidosPendientes() {
-    try {
-      return await prisma.log_ot_picking.findMany({
-        where: { guias: { none: {} } },
-        include: {
-          direccion: {
-            include: {
-              comuna: {
-                include: {
-                  region: true,
-                },
+    const where: Prisma.log_ot_pickingWhereInput = soloOtsDeVentas()
+      ? { guias: { none: {} }, id: { startsWith: 'OT-V-' } }
+      : { guias: { none: {} } };
+    return prisma.log_ot_picking.findMany({
+      where,
+      include: {
+        direccion: {
+          include: {
+            comuna: {
+              include: {
+                region: true,
               },
             },
           },
-          detalles: true,
-          guias: {
-            select: {
-              id: true,
-              num_seguimiento: true,
-              estado_actual: true,
-              fecha_emision: true,
-            },
+        },
+        detalles: true,
+        guias: {
+          select: {
+            id: true,
+            num_seguimiento: true,
+            estado_actual: true,
+            fecha_emision: true,
           },
         },
-        orderBy: {
-          fecha_creacion: 'desc',
-        },
-      });
-    } catch (err) {
-      // Fallback si la BD no está corriendo en el host local
-      const conGuia = new Set(this.fallbackGuias.map((g: any) => g.ot_id));
-      return this.fallbackOts.filter((ot) => !conGuia.has(ot.id));
-    }
+      },
+      orderBy: {
+        fecha_creacion: 'desc',
+      },
+    });
   }
 
   /**
-   * Busca una OT por su identificador único (ej: "OT-4091").
+   * Busca una OT por su identificador único (ej: "OT-V-16").
    */
   async getOtById(id: string) {
-    try {
-      return await prisma.log_ot_picking.findUnique({
-        where: { id },
-        include: {
-          detalles: true,
-          direccion: {
-            include: {
-              comuna: {
-                include: {
-                  region: true,
-                },
+    return prisma.log_ot_picking.findUnique({
+      where: { id },
+      include: {
+        detalles: true,
+        direccion: {
+          include: {
+            comuna: {
+              include: {
+                region: true,
               },
-            },
-          },
-          guias: {
-            include: {
-              transportista: true,
-              servicio: true,
-              eventos: {
-                orderBy: { fecha_hora: 'asc' },
-              },
-              bultos: true,
             },
           },
         },
-      });
-    } catch (err) {
-      return this.fallbackOts.find((o) => o.id === id) || null;
-    }
+        guias: {
+          include: {
+            transportista: true,
+            servicio: true,
+            eventos: {
+              orderBy: { fecha_hora: 'asc' },
+            },
+            bultos: true,
+          },
+        },
+      },
+    });
   }
-
 
   /**
    * Verifica si existe cobertura vigente para un servicio y comuna (con caché de alta velocidad).
@@ -398,35 +350,18 @@ export class LogisticaRepository {
       return enCache.data;
     }
 
-    try {
-      const fechaActual = new Date();
-      const resultado = await prisma.log_cobertura.findFirst({
-        where: {
-          servicio_id,
-          comuna_id,
-          vigente: true,
-          vigencia_desde: { lte: fechaActual },
-          vigencia_hasta: { gte: fechaActual },
-        },
-      });
-      this.cacheCoberturas.set(key, { data: resultado, expira: ahora + 5 * 60 * 1000 });
-      return resultado;
-    } catch (err) {
-      const match = mockCoberturas.find(
-        (c) => c.servicio_id === servicio_id && c.comuna_id === comuna_id
-      );
-      if (match && match.vigente) {
-        return {
-          id: match.id,
-          servicio_id: match.servicio_id,
-          comuna_id: match.comuna_id,
-          vigente: true,
-          vigencia_desde: new Date(),
-          vigencia_hasta: new Date(Date.now() + 86400000 * 365),
-        };
-      }
-      return null;
-    }
+    const fechaActual = new Date();
+    const resultado = await prisma.log_cobertura.findFirst({
+      where: {
+        servicio_id,
+        comuna_id,
+        vigente: true,
+        vigencia_desde: { lte: fechaActual },
+        vigencia_hasta: { gte: fechaActual },
+      },
+    });
+    this.cacheCoberturas.set(key, { data: resultado, expira: ahora + 5 * 60 * 1000 });
+    return resultado;
   }
 
   /**
@@ -440,28 +375,21 @@ export class LogisticaRepository {
       return enCache.data;
     }
 
-    try {
-      const fechaActual = new Date();
-      const resultado = await prisma.log_tarifa.findFirst({
-        where: {
-          servicio_id,
-          comuna_id,
-          vigencia_desde: { lte: fechaActual },
-          vigencia_hasta: { gte: fechaActual },
-          peso_desde_kg: { lte: peso_kg },
-        },
-        orderBy: {
-          peso_hasta_kg: 'desc',
-        },
-      });
-      this.cacheTarifas.set(key, { data: resultado, expira: ahora + 5 * 60 * 1000 });
-      return resultado;
-    } catch (err) {
-      const t = mockTarifas.find(
-        (x) => x.servicio_id === servicio_id && x.comuna_id === comuna_id
-      );
-      return t || null;
-    }
+    const fechaActual = new Date();
+    const resultado = await prisma.log_tarifa.findFirst({
+      where: {
+        servicio_id,
+        comuna_id,
+        vigencia_desde: { lte: fechaActual },
+        vigencia_hasta: { gte: fechaActual },
+        peso_desde_kg: { lte: peso_kg },
+      },
+      orderBy: {
+        peso_hasta_kg: 'desc',
+      },
+    });
+    this.cacheTarifas.set(key, { data: resultado, expira: ahora + 5 * 60 * 1000 });
+    return resultado;
   }
 
   /**
@@ -473,22 +401,18 @@ export class LogisticaRepository {
       return this.cacheTransportistas;
     }
 
-    try {
-      const resultado = await prisma.log_transportista.findMany({
-        where: { activo: true },
-        include: {
-          servicios: {
-            where: { activo: true },
-          },
+    const resultado = await prisma.log_transportista.findMany({
+      where: { activo: true },
+      include: {
+        servicios: {
+          where: { activo: true },
         },
-        orderBy: { nombre: 'asc' },
-      });
-      this.cacheTransportistas = resultado;
-      this.cacheTransportistasExpira = ahora + 5 * 60 * 1000;
-      return resultado;
-    } catch (err) {
-      return mockTransportistas.filter((t) => t.activo);
-    }
+      },
+      orderBy: { nombre: 'asc' },
+    });
+    this.cacheTransportistas = resultado;
+    this.cacheTransportistasExpira = ahora + 5 * 60 * 1000;
+    return resultado;
   }
 
   /**
@@ -499,18 +423,14 @@ export class LogisticaRepository {
     const encontrado = activos.find((t: any) => t.id === id);
     if (encontrado) return encontrado;
 
-    try {
-      return await prisma.log_transportista.findUnique({
-        where: { id },
-        include: {
-          servicios: {
-            where: { activo: true },
-          },
+    return prisma.log_transportista.findUnique({
+      where: { id },
+      include: {
+        servicios: {
+          where: { activo: true },
         },
-      });
-    } catch (err) {
-      return mockTransportistas.find((t) => t.id === id) || null;
-    }
+      },
+    });
   }
 
   /**
@@ -525,28 +445,19 @@ export class LogisticaRepository {
       }
     }
 
-    try {
-      return await prisma.log_servicio.findUnique({
-        where: { id },
-        include: {
-          transportista: true,
-        },
-      });
-    } catch (err) {
-      return mockServicios.find((s) => s.id === id) || null;
-    }
+    return prisma.log_servicio.findUnique({
+      where: { id },
+      include: {
+        transportista: true,
+      },
+    });
   }
 
   /**
    * Guía con su OT (y detalle), transportista, servicio, dirección, bultos y eventos.
    */
   async getGuiaById(id: string) {
-    try {
-      return await prisma.log_guia_despacho.findUnique({ where: { id }, include: INCLUDE_GUIA_COMPLETA });
-    } catch (err) {
-      if (!esErrorDeConexion(err)) throw err;
-      return this.fallbackGuias.find((g) => g.id === id) || null;
-    }
+    return prisma.log_guia_despacho.findUnique({ where: { id }, include: INCLUDE_GUIA_COMPLETA });
   }
 
   /** Una derivación por evento fallido, incluso si se repite la petición HTTP. */
@@ -554,66 +465,44 @@ export class LogisticaRepository {
     try {
       const existente = await prisma.log_incidencia.findUnique({ where: { evento_tracking_id: eventoId } });
       if (existente) return existente;
-      return await prisma.log_incidencia.create({ data: {
-        guia_id: guiaId, evento_tracking_id: eventoId,
-        tipo: 'ENTREGA_FALLIDA', descripcion,
-      } });
+      return await prisma.log_incidencia.create({
+        data: {
+          guia_id: guiaId,
+          evento_tracking_id: eventoId,
+          tipo: 'ENTREGA_FALLIDA',
+          descripcion,
+        },
+      });
     } catch (err) {
       if ((err as { code?: string }).code === 'P2002') {
         const existente = await prisma.log_incidencia.findUnique({ where: { evento_tracking_id: eventoId } });
         if (existente) return existente;
       }
-      if (!esErrorDeConexion(err)) throw err;
-      let incidencia = this.fallbackIncidencias.find((item) => item.evento_tracking_id === eventoId);
-      if (!incidencia) {
-        incidencia = { id: this.fallbackIncidencias.length + 1, guia_id: guiaId,
-          tipo: 'ENTREGA_FALLIDA', fecha_registro: new Date(), descripcion,
-          evento_tracking_id: eventoId, id_caso_postventa: null, resuelta: false };
-        this.fallbackIncidencias.push(incidencia);
-      }
-      return incidencia;
+      throw err;
     }
   }
 
   async getIncidencia(id: number) {
-    try {
-      return await prisma.log_incidencia.findUnique({ where: { id } });
-    } catch (err) {
-      if (!esErrorDeConexion(err)) throw err;
-      return this.fallbackIncidencias.find((item) => item.id === id) ?? null;
-    }
+    return prisma.log_incidencia.findUnique({ where: { id } });
   }
 
   async vincularCasoPostventa(id: number, casoId: number) {
-    try {
-      await prisma.log_incidencia.updateMany({
-        where: { id, id_caso_postventa: null }, data: { id_caso_postventa: casoId },
-      });
-      return await prisma.log_incidencia.findUnique({ where: { id } });
-    } catch (err) {
-      if (!esErrorDeConexion(err)) throw err;
-      const incidencia = this.fallbackIncidencias.find((item) => item.id === id);
-      if (incidencia && incidencia.id_caso_postventa === null) incidencia.id_caso_postventa = casoId;
-      return incidencia ?? null;
-    }
+    await prisma.log_incidencia.updateMany({
+      where: { id, id_caso_postventa: null },
+      data: { id_caso_postventa: casoId },
+    });
+    return prisma.log_incidencia.findUnique({ where: { id } });
   }
 
   /**
    * Guías ya emitidas para una OT (para impedir una segunda guía del mismo pedido).
    */
   async getGuiasPorOt(otId: string): Promise<Array<{ id: string; estado_actual: string }>> {
-    try {
-      return await prisma.log_guia_despacho.findMany({
-        where: { ot_id: otId },
-        select: { id: true, estado_actual: true },
-        orderBy: { fecha_emision: 'asc' },
-      });
-    } catch (err) {
-      if (!esErrorDeConexion(err)) throw err;
-      return this.fallbackGuias
-        .filter((g) => g.ot_id === otId)
-        .map((g) => ({ id: g.id, estado_actual: g.estado_actual }));
-    }
+    return prisma.log_guia_despacho.findMany({
+      where: { ot_id: otId },
+      select: { id: true, estado_actual: true },
+      orderBy: { fecha_emision: 'asc' },
+    });
   }
 
   /**
@@ -624,217 +513,142 @@ export class LogisticaRepository {
    * El egreso de stock lo confirma Inventario por API después de esta transacción.
    */
   async emitirGuiaTransaccional(data: EmisionGuiaData) {
-    try {
-      return await prisma.$transaction(async (tx: any) => {
-        // 1. Crear la Guía de Despacho
-        const guiaCreada = await tx.log_guia_despacho.create({
-          data: {
-            id: data.guia_id,
-            ot_id: data.ot_id,
-            transportista_id: data.transportista_id,
-            servicio_id: data.servicio_id,
-            direccion_id: data.direccion_id,
-            num_seguimiento: data.num_seguimiento,
-            factor_volumetrico_aplicado: data.factor_volumetrico_aplicado,
-            peso_real_total_kg: data.peso_real_total_kg,
-            peso_volumetrico_total_kg: data.peso_volumetrico_total_kg,
-            costo_envio: data.costo_envio,
-            estado_actual: data.estado_inicial,
-          },
-        });
-
-        // 2. Crear los bultos asociados
-        for (const b of data.bultos) {
-          await tx.log_bulto.create({
-            data: {
-              guia_id: data.guia_id,
-              largo_cm: b.largo_cm,
-              alto_cm: b.alto_cm,
-              ancho_cm: b.ancho_cm,
-              peso_real_kg: b.peso_real_kg,
-              peso_volumetrico_kg: b.peso_volumetrico_kg,
-            },
-          });
-        }
-
-        // 3. Registrar el evento inicial en la bitácora de seguimiento
-        await tx.log_evento_tracking.create({
-          data: {
-            guia_id: data.guia_id,
-            estado: data.estado_inicial,
-            usuario_responsable: data.responsable.nombre,
-            id_empleado_responsable: data.responsable.id_empleado,
-            observacion: `Guía creada para OT ${data.ot_id} con tracking ${data.num_seguimiento}. Esperando que Inventario confirme el egreso de stock.`,
-          },
-        });
-
-        // Retornar la guía con todas sus relaciones
-        return tx.log_guia_despacho.findUnique({
-          where: { id: data.guia_id },
-          include: INCLUDE_GUIA_COMPLETA,
-        });
+    return prisma.$transaction(async (tx: any) => {
+      // 1. Crear la Guía de Despacho
+      await tx.log_guia_despacho.create({
+        data: {
+          id: data.guia_id,
+          ot_id: data.ot_id,
+          transportista_id: data.transportista_id,
+          servicio_id: data.servicio_id,
+          direccion_id: data.direccion_id,
+          num_seguimiento: data.num_seguimiento,
+          factor_volumetrico_aplicado: data.factor_volumetrico_aplicado,
+          peso_real_total_kg: data.peso_real_total_kg,
+          peso_volumetrico_total_kg: data.peso_volumetrico_total_kg,
+          costo_envio: data.costo_envio,
+          estado_actual: data.estado_inicial,
+        },
       });
-    } catch (err) {
-      // Solo sin base de datos se trabaja en memoria; un error de datos no debe ocultarse.
-      if (!esErrorDeConexion(err)) throw err;
 
-      // Fallback transaccional en memoria
-      const transportista = mockTransportistas.find((t) => t.id === data.transportista_id);
-      const servicio = mockServicios.find((s) => s.id === data.servicio_id);
-      const ot = this.fallbackOts.find((o) => o.id === data.ot_id);
-      const direccion = mockDirecciones.find((d) => d.id === data.direccion_id);
-
-      const nuevaGuia: any = {
-        id: data.guia_id,
-        ot_id: data.ot_id,
-        transportista_id: data.transportista_id,
-        servicio_id: data.servicio_id,
-        direccion_id: data.direccion_id,
-        num_seguimiento: data.num_seguimiento,
-        factor_volumetrico_aplicado: data.factor_volumetrico_aplicado,
-        peso_real_total_kg: data.peso_real_total_kg,
-        peso_volumetrico_total_kg: data.peso_volumetrico_total_kg,
-        costo_envio: data.costo_envio,
-        estado_actual: data.estado_inicial,
-        fecha_emision: new Date().toISOString(),
-        ot,
-        transportista,
-        servicio,
-        direccion,
-        bultos: data.bultos.map((b, idx) => ({ ...b, id: 100 + idx, guia_id: data.guia_id })),
-        eventos: [
-          {
-            id: Date.now(),
+      // 2. Crear los bultos asociados
+      for (const b of data.bultos) {
+        await tx.log_bulto.create({
+          data: {
             guia_id: data.guia_id,
-            estado: data.estado_inicial,
-            fecha_hora: new Date().toISOString(),
-            usuario_responsable: data.responsable.nombre,
-            id_empleado_responsable: data.responsable.id_empleado,
-            observacion: `Guía creada para OT ${data.ot_id} con tracking ${data.num_seguimiento}. Esperando que Inventario confirme el egreso de stock.`,
+            largo_cm: b.largo_cm,
+            alto_cm: b.alto_cm,
+            ancho_cm: b.ancho_cm,
+            peso_real_kg: b.peso_real_kg,
+            peso_volumetrico_kg: b.peso_volumetrico_kg,
           },
-        ],
-      };
+        });
+      }
 
-      this.fallbackGuias.unshift(nuevaGuia);
-      return nuevaGuia;
-    }
+      // 3. Registrar el evento inicial en la bitácora de seguimiento
+      await tx.log_evento_tracking.create({
+        data: {
+          guia_id: data.guia_id,
+          estado: data.estado_inicial,
+          usuario_responsable: data.responsable.nombre,
+          id_empleado_responsable: data.responsable.id_empleado,
+          observacion: `Guía creada para OT ${data.ot_id} con tracking ${data.num_seguimiento}. Esperando que Inventario confirme el egreso de stock.`,
+        },
+      });
+
+      // Retornar la guía con todas sus relaciones
+      return tx.log_guia_despacho.findUnique({
+        where: { id: data.guia_id },
+        include: INCLUDE_GUIA_COMPLETA,
+      });
+    });
   }
 
   /**
    * Consulta guías de tracking con soporte de filtros.
    */
   async getTrackingGuias(filtros: FiltrosTracking) {
-    try {
-      const where: any = {};
+    const where: any = {};
 
-      if (filtros.estado && filtros.estado.trim() !== '') {
-        where.estado_actual = {
-          equals: filtros.estado,
+    if (filtros.estado && filtros.estado.trim() !== '') {
+      where.estado_actual = {
+        equals: filtros.estado,
+        mode: 'insensitive',
+      };
+    }
+
+    if (filtros.transportista && filtros.transportista.trim() !== '') {
+      where.transportista = {
+        nombre: {
+          contains: filtros.transportista,
           mode: 'insensitive',
-        };
-      }
+        },
+      };
+    }
 
-      if (filtros.transportista && filtros.transportista.trim() !== '') {
-        where.transportista = {
-          nombre: {
-            contains: filtros.transportista,
-            mode: 'insensitive',
-          },
-        };
-      }
+    if (filtros.fecha && filtros.fecha.trim() !== '') {
+      const fechaInicio = new Date(filtros.fecha);
+      fechaInicio.setHours(0, 0, 0, 0);
+      const fechaFin = new Date(filtros.fecha);
+      fechaFin.setHours(23, 59, 59, 999);
 
-      if (filtros.fecha && filtros.fecha.trim() !== '') {
-        const fechaInicio = new Date(filtros.fecha);
-        fechaInicio.setHours(0, 0, 0, 0);
-        const fechaFin = new Date(filtros.fecha);
-        fechaFin.setHours(23, 59, 59, 999);
+      where.fecha_emision = {
+        gte: fechaInicio,
+        lte: fechaFin,
+      };
+    }
 
-        where.fecha_emision = {
-          gte: fechaInicio,
-          lte: fechaFin,
-        };
-      }
-
-      if (filtros.busqueda && filtros.busqueda.trim() !== '') {
-        const q = filtros.busqueda.trim();
-        where.OR = [
-          { id: { contains: q, mode: 'insensitive' } },
-          { num_seguimiento: { contains: q, mode: 'insensitive' } },
-          { ot_id: { contains: q, mode: 'insensitive' } },
-          {
-            ot: {
-              cliente_nombre: { contains: q, mode: 'insensitive' },
-            },
-          },
-          {
-            direccion: {
-              cliente_nombre: { contains: q, mode: 'insensitive' },
-            },
-          },
-        ];
-      }
-
-      return await prisma.log_guia_despacho.findMany({
-        where,
-        include: {
+    if (filtros.busqueda && filtros.busqueda.trim() !== '') {
+      const q = filtros.busqueda.trim();
+      where.OR = [
+        { id: { contains: q, mode: 'insensitive' } },
+        { num_seguimiento: { contains: q, mode: 'insensitive' } },
+        { ot_id: { contains: q, mode: 'insensitive' } },
+        {
           ot: {
-            include: {
-              detalles: true,
-            },
+            cliente_nombre: { contains: q, mode: 'insensitive' },
           },
-          transportista: true,
-          servicio: true,
+        },
+        {
           direccion: {
-            include: {
-              comuna: {
-                include: {
-                  region: true,
-                },
+            cliente_nombre: { contains: q, mode: 'insensitive' },
+          },
+        },
+      ];
+    }
+
+    return prisma.log_guia_despacho.findMany({
+      where,
+      include: {
+        ot: {
+          include: {
+            detalles: true,
+          },
+        },
+        transportista: true,
+        servicio: true,
+        direccion: {
+          include: {
+            comuna: {
+              include: {
+                region: true,
               },
             },
           },
-          bultos: true,
-          eventos: {
-            orderBy: { fecha_hora: 'asc' },
-          },
         },
-        orderBy: {
-          fecha_emision: 'desc',
+        bultos: true,
+        eventos: {
+          orderBy: { fecha_hora: 'asc' },
         },
-      });
-    } catch (err) {
-      // Filtrado en memoria
-      return this.fallbackGuias.filter((g) => {
-        if (filtros.estado && g.estado_actual.toLowerCase() !== filtros.estado.toLowerCase()) {
-          return false;
-        }
-        if (
-          filtros.transportista &&
-          !g.transportista?.nombre.toLowerCase().includes(filtros.transportista.toLowerCase())
-        ) {
-          return false;
-        }
-        if (filtros.fecha) {
-          const gFecha = new Date(g.fecha_emision).toISOString().split('T')[0];
-          if (gFecha !== filtros.fecha) return false;
-        }
-        if (filtros.busqueda) {
-          const q = filtros.busqueda.toLowerCase();
-          const matchId = g.id.toLowerCase().includes(q);
-          const matchTracking = g.num_seguimiento.toLowerCase().includes(q);
-          const matchOt = g.ot_id.toLowerCase().includes(q);
-          const matchCli = (g.ot?.cliente_nombre || g.direccion?.cliente_nombre || '')
-            .toLowerCase()
-            .includes(q);
-          if (!matchId && !matchTracking && !matchOt && !matchCli) return false;
-        }
-        return true;
-      });
-    }
+      },
+      orderBy: {
+        fecha_emision: 'desc',
+      },
+    });
   }
 
   /**
-   * Busca la guía de despacho más reciente por id_pedido (ej. "10294" o "PED-10294"),
+   * Busca la guía de despacho más reciente por id_pedido (ej. "16" o "PED-16"),
    * número de seguimiento (ej. "CHX-774091-CL"), ID de guía (ej. "GD-52301") u OT.
    * Consulta exclusivamente tablas propias del esquema `logistica`.
    */
@@ -845,35 +659,20 @@ export class LogisticaRepository {
     const matchPedido = /^(?:PED-)?(\d+)$/i.exec(q);
     const pedidoId = matchPedido ? Number(matchPedido[1]) : null;
 
-    try {
-      const orClauses: Prisma.log_guia_despachoWhereInput[] = [
-        { num_seguimiento: { equals: q, mode: 'insensitive' } },
-        { id: { equals: q, mode: 'insensitive' } },
-        { ot_id: { equals: q, mode: 'insensitive' } },
-      ];
-      if (pedidoId !== null && Number.isInteger(pedidoId) && pedidoId > 0) {
-        orClauses.push({ ot: { id_pedido: pedidoId } });
-      }
-
-      return await prisma.log_guia_despacho.findFirst({
-        where: { OR: orClauses },
-        include: INCLUDE_GUIA_COMPLETA,
-        orderBy: { fecha_emision: 'desc' },
-      });
-    } catch (err) {
-      if (!esErrorDeConexion(err)) throw err;
-
-      const qLower = q.toLowerCase();
-      return (
-        this.fallbackGuias.find(
-          (g) =>
-            g.num_seguimiento.toLowerCase() === qLower ||
-            g.id.toLowerCase() === qLower ||
-            g.ot_id.toLowerCase() === qLower ||
-            (pedidoId !== null && g.ot && Number(g.ot.id_pedido) === pedidoId)
-        ) || null
-      );
+    const orClauses: Prisma.log_guia_despachoWhereInput[] = [
+      { num_seguimiento: { equals: q, mode: 'insensitive' } },
+      { id: { equals: q, mode: 'insensitive' } },
+      { ot_id: { equals: q, mode: 'insensitive' } },
+    ];
+    if (pedidoId !== null && Number.isInteger(pedidoId) && pedidoId > 0) {
+      orClauses.push({ ot: { id_pedido: pedidoId } });
     }
+
+    return prisma.log_guia_despacho.findFirst({
+      where: { OR: orClauses },
+      include: INCLUDE_GUIA_COMPLETA,
+      orderBy: { fecha_emision: 'desc' },
+    });
   }
 
   /**
@@ -886,66 +685,42 @@ export class LogisticaRepository {
     responsable: ResponsableEvento,
     observacion: string
   ) {
-    try {
-      return await prisma.$transaction(async (tx: any) => {
-        // 1. Insertar nuevo evento (nombre e id_empleado de quien lo registra)
-        const nuevoEvento = await tx.log_evento_tracking.create({
-          data: {
-            guia_id,
-            estado,
-            usuario_responsable: responsable.nombre,
-            id_empleado_responsable: responsable.id_empleado,
-            observacion,
-          },
-        });
-
-        // 2. Actualizar campo denormalizado en la guía
-        const guiaActualizada = await tx.log_guia_despacho.update({
-          where: { id: guia_id },
-          data: {
-            estado_actual: estado,
-          },
-          include: {
-            ot: true,
-            transportista: true,
-            servicio: true,
-            direccion: {
-              include: {
-                comuna: true,
-              },
-            },
-            bultos: true,
-            eventos: {
-              orderBy: { fecha_hora: 'asc' },
-            },
-          },
-        });
-
-        return { nuevoEvento, guia: guiaActualizada };
+    return prisma.$transaction(async (tx: any) => {
+      // 1. Insertar nuevo evento (nombre e id_empleado de quien lo registra)
+      const nuevoEvento = await tx.log_evento_tracking.create({
+        data: {
+          guia_id,
+          estado,
+          usuario_responsable: responsable.nombre,
+          id_empleado_responsable: responsable.id_empleado,
+          observacion,
+        },
       });
-    } catch (err) {
-      // Fallback append-only en memoria
-      const guia = this.fallbackGuias.find((g) => g.id === guia_id);
-      if (!guia) {
-        throw new Error(`La guía ${guia_id} no fue encontrada.`);
-      }
 
-      const nuevoEvento = {
-        id: Date.now(),
-        guia_id,
-        estado,
-        fecha_hora: new Date().toISOString(),
-        usuario_responsable: responsable.nombre,
-        id_empleado_responsable: responsable.id_empleado,
-        observacion,
-      };
+      // 2. Actualizar campo denormalizado en la guía
+      const guiaActualizada = await tx.log_guia_despacho.update({
+        where: { id: guia_id },
+        data: {
+          estado_actual: estado,
+        },
+        include: {
+          ot: true,
+          transportista: true,
+          servicio: true,
+          direccion: {
+            include: {
+              comuna: true,
+            },
+          },
+          bultos: true,
+          eventos: {
+            orderBy: { fecha_hora: 'asc' },
+          },
+        },
+      });
 
-      if (!guia.eventos) guia.eventos = [];
-      guia.eventos.push(nuevoEvento);
-      guia.estado_actual = estado;
-
-      return { nuevoEvento, guia };
-    }
+      return { nuevoEvento, guia: guiaActualizada };
+    });
   }
 
   /**
@@ -953,37 +728,25 @@ export class LogisticaRepository {
    * SKU, nombre y peso de cada línea los completa el servicio desde Inventario.
    */
   async getComprasPendientes(): Promise<OrdenCompraCompras[]> {
-    try {
-      const estados = [...ESTADOS_OC_RECEPCIONABLES];
-      return await prisma.$queryRaw<OrdenCompraCompras[]>(Prisma.sql`
-        ${SQL_OC_COMPRAS}
-        WHERE oc.estado::text IN (${Prisma.join(estados)})
-        ORDER BY oc.id_oc DESC`);
-    } catch (err) {
-      if (!esErrorDeConexion(err)) throw err;
-      return this.fallbackCompras;
-    }
+    const estados = [...ESTADOS_OC_RECEPCIONABLES];
+    return prisma.$queryRaw<OrdenCompraCompras[]>(Prisma.sql`
+      ${SQL_OC_COMPRAS}
+      WHERE oc.estado::text IN (${Prisma.join(estados)})
+      ORDER BY oc.id_oc DESC`);
   }
 
   /**
    * Una OC de Compras por su ID, solo si admite recepciones: la vista no muestra las OC
    * en otros estados (COMPLETADA, CANCELADA, BORRADOR), así que para ellas responde null.
-   * Sin base responde con las OC de ejemplo en memoria, salvo con `respaldoEnMemoria: false`:
-   * así la lee la recepción en muelle, que no puede validar contra una OC de ejemplo.
    */
   async getCompraById(
     id_oc: number,
-    { respaldoEnMemoria = true }: { respaldoEnMemoria?: boolean } = {}
+    _opciones?: { respaldoEnMemoria?: boolean }
   ): Promise<OrdenCompraCompras | null> {
-    try {
-      const filas = await prisma.$queryRaw<OrdenCompraCompras[]>(Prisma.sql`
-        ${SQL_OC_COMPRAS}
-        WHERE oc.id_oc = ${id_oc}`);
-      return filas[0] ?? null;
-    } catch (err) {
-      if (!respaldoEnMemoria || !esErrorDeConexion(err)) throw err;
-      return this.fallbackCompras.find((c) => c.id_oc === id_oc) || null;
-    }
+    const filas = await prisma.$queryRaw<OrdenCompraCompras[]>(Prisma.sql`
+      ${SQL_OC_COMPRAS}
+      WHERE oc.id_oc = ${id_oc}`);
+    return filas[0] ?? null;
   }
 
   /**
@@ -991,38 +754,21 @@ export class LogisticaRepository {
    * Primero los de Logística (rol LOG_* o cargo de Logística), después el resto.
    */
   async getEmpleados(): Promise<EmpleadoSeleccionable[]> {
-    try {
-      return await this.rrhh.listarEmpleadosSeleccionables();
-    } catch (err) {
-      if (!esErrorDeConexionRrhh(err)) throw err;
-      return EMPLEADOS_FALLBACK;
-    }
+    return this.rrhh.listarEmpleadosSeleccionables();
   }
 
   /** true si el empleado existe en rrhh.empleado y está activo */
   async existeEmpleado(idEmpleado: number): Promise<boolean> {
-    try {
-      return await this.rrhh.estaActivo(idEmpleado);
-    } catch (err) {
-      if (!esErrorDeConexionRrhh(err)) throw err;
-      return EMPLEADOS_FALLBACK.some((e) => e.id_empleado === idEmpleado);
-    }
+    return this.rrhh.estaActivo(idEmpleado);
   }
 
   /** true si la guía del proveedor ya se registró para esa OC */
   async existeRecepcion(idOc: number, nroGuiaProveedor: string): Promise<boolean> {
-    try {
-      const previa = await prisma.log_recepcion.findFirst({
-        where: { id_oc: idOc, nro_guia_proveedor: nroGuiaProveedor },
-        select: { id: true },
-      });
-      return previa !== null;
-    } catch (err) {
-      if (!esErrorDeConexion(err)) throw err;
-      return this.fallbackRecepciones.some(
-        (r: any) => r.id_oc === idOc && r.nro_guia_proveedor === nroGuiaProveedor
-      );
-    }
+    const previa = await prisma.log_recepcion.findFirst({
+      where: { id_oc: idOc, nro_guia_proveedor: nroGuiaProveedor },
+      select: { id: true },
+    });
+    return previa !== null;
   }
 
   /**
@@ -1156,18 +902,12 @@ export class LogisticaRepository {
    * Consulta el historial de recepciones realizadas en muelle.
    */
   async getHistorialRecepciones() {
-    let recepciones;
-    try {
-      recepciones = await prisma.log_recepcion.findMany({
-        include: {
-          detalles: true,
-        },
-        orderBy: { fecha_recepcion: 'desc' },
-      });
-    } catch (err) {
-      if (!esErrorDeConexion(err)) throw err;
-      return this.fallbackRecepciones;
-    }
+    const recepciones = await prisma.log_recepcion.findMany({
+      include: {
+        detalles: true,
+      },
+      orderBy: { fecha_recepcion: 'desc' },
+    });
     const nombres = await this.getNombresMaestros(
       recepciones.map((r) => r.id_empleado_receptor),
       recepciones.map((r) => r.id_proveedor).filter((id): id is number => id !== null)
@@ -1210,75 +950,65 @@ export class LogisticaRepository {
    * KPIs operativos y gerenciales (despachos, picking y recepción en muelle).
    */
   async getDatosParaKpis(): Promise<{
-    fuente: 'postgresql' | 'fallback';
+    fuente: 'postgresql';
     guias: any[];
     ots: any[];
     recepciones: any[];
   }> {
-    try {
-      const [guias, ots, recepciones] = await Promise.all([
-        prisma.log_guia_despacho.findMany({
-          include: {
-            transportista: { select: { id: true, nombre: true } },
-            servicio: { select: { id: true, nombre: true, dias_transito_comprometidos: true } },
-            direccion: {
-              select: {
-                comuna: {
-                  select: {
-                    id: true,
-                    nombre: true,
-                    region: { select: { id: true, nombre: true } },
-                  },
+    const [guias, ots, recepciones] = await Promise.all([
+      prisma.log_guia_despacho.findMany({
+        include: {
+          transportista: { select: { id: true, nombre: true } },
+          servicio: { select: { id: true, nombre: true, dias_transito_comprometidos: true } },
+          direccion: {
+            select: {
+              comuna: {
+                select: {
+                  id: true,
+                  nombre: true,
+                  region: { select: { id: true, nombre: true } },
                 },
               },
             },
-            ot: { select: { id: true, fecha_creacion: true } },
-            eventos: {
-              select: { estado: true, fecha_hora: true },
-              orderBy: { fecha_hora: 'asc' },
-            },
-            incidencias: {
-              select: { id: true, id_caso_postventa: true, resuelta: true },
+          },
+          ot: { select: { id: true, fecha_creacion: true } },
+          eventos: {
+            select: { estado: true, fecha_hora: true },
+            orderBy: { fecha_hora: 'asc' },
+          },
+          incidencias: {
+            select: { id: true, id_caso_postventa: true, resuelta: true },
+          },
+        },
+        orderBy: { fecha_emision: 'desc' },
+      }),
+      prisma.log_ot_picking.findMany({
+        select: {
+          id: true,
+          estado: true,
+          fecha_creacion: true,
+          detalles: {
+            select: { cant_solicitada: true, cant_recolectada: true },
+          },
+        },
+      }),
+      prisma.log_recepcion.findMany({
+        select: {
+          id: true,
+          fecha_recepcion: true,
+          estado: true,
+          detalles: {
+            select: {
+              cantidad_esperada: true,
+              cantidad_recibida: true,
+              cantidad_danada: true,
+              motivo_dano: true,
             },
           },
-          orderBy: { fecha_emision: 'desc' },
-        }),
-        prisma.log_ot_picking.findMany({
-          select: {
-            id: true,
-            estado: true,
-            fecha_creacion: true,
-            detalles: {
-              select: { cant_solicitada: true, cant_recolectada: true },
-            },
-          },
-        }),
-        prisma.log_recepcion.findMany({
-          select: {
-            id: true,
-            fecha_recepcion: true,
-            estado: true,
-            detalles: {
-              select: {
-                cantidad_esperada: true,
-                cantidad_recibida: true,
-                cantidad_danada: true,
-                motivo_dano: true,
-              },
-            },
-          },
-        }),
-      ]);
+        },
+      }),
+    ]);
 
-      return { fuente: 'postgresql', guias, ots, recepciones };
-    } catch (err) {
-      if (!esErrorDeConexion(err)) throw err;
-      return {
-        fuente: 'fallback',
-        guias: this.fallbackGuias,
-        ots: this.fallbackOts,
-        recepciones: this.fallbackRecepciones,
-      };
-    }
+    return { fuente: 'postgresql', guias, ots, recepciones };
   }
 }

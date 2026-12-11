@@ -6,12 +6,9 @@ import { ClienteRrhhSimulado, EMPLEADOS_SIMULADOS as E } from '../integrations/r
 import { RrhhError, type ClienteRrhh } from '../integrations/rrhh/index.js';
 
 /*
- * El repositorio ya no consulta rrhh.empleado: delega en el adaptador (que respeta RRHH_MODO)
- * y conserva el respaldo (empleado real #23) solo cuando la BD no responde.
- * Ninguna de estas pruebas toca la base de datos.
+ * El repositorio delega en el adaptador de RRHH (integrations/rrhh) y propaga errores reales
+ * sin respaldos mock en memoria. Ninguna de estas pruebas toca la base de datos.
  */
-
-const RESPALDO = [{ id_empleado: 23, nombre: 'Maximo Sazo', cargo: 'Sin cargo vigente' }];
 
 /** Cliente de RRHH cuyas lecturas fallan con el error indicado */
 function clienteQueFalla(error: unknown): ClienteRrhh {
@@ -54,20 +51,23 @@ describe('Repositorio · empleados de RRHH a través del adaptador', () => {
     assert.equal(proveedores.size, 0);
   });
 
-  describe('BD sin conexión: respaldo con el empleado #23', () => {
-    it('getEmpleados devuelve el empleado de respaldo #23', async () => {
-      assert.deepEqual(await new LogisticaRepository(clienteQueFalla(errorConexion())).getEmpleados(), RESPALDO);
+  describe('BD sin conexión: propaga el error real sin datos mock de respaldo', () => {
+    it('getEmpleados propaga RrhhError sin inventar empleados', async () => {
+      await assert.rejects(
+        () => new LogisticaRepository(clienteQueFalla(errorConexion())).getEmpleados(),
+        RrhhError
+      );
     });
 
-    it('existeEmpleado acepta solo al empleado de respaldo', async () => {
+    it('existeEmpleado propaga RrhhError sin aceptar empleados hardcoded', async () => {
       const repo = new LogisticaRepository(clienteQueFalla(errorConexion()));
-      assert.equal(await repo.existeEmpleado(23), true);
-      assert.equal(await repo.existeEmpleado(E.RECEPCION), false); // #24 no está en el respaldo
+      await assert.rejects(() => repo.existeEmpleado(23), RrhhError);
+      await assert.rejects(() => repo.existeEmpleado(E.RECEPCION), RrhhError);
     });
 
-    it('también reconoce el error de conexión de Prisma sin envolver', async () => {
+    it('también propaga errores de conexión de Prisma sin envolver', async () => {
       const repo = new LogisticaRepository(clienteQueFalla({ code: 'P1001', message: 'sin red' }));
-      assert.deepEqual(await repo.getEmpleados(), RESPALDO);
+      await assert.rejects(() => repo.getEmpleados(), (err: any) => err?.code === 'P1001');
     });
 
     it('los nombres del historial quedan vacíos (el historial se muestra igual)', async () => {

@@ -2,9 +2,25 @@ import { Request, Response } from 'express';
 import { LogisticaService, ValidationError } from '../services/logistica.service.js';
 import { obtenerClienteInventario } from '../integrations/inventario/index.js';
 import { obtenerClienteVentas } from '../integrations/ventas/index.js';
+import { RrhhError } from '../integrations/rrhh/index.js';
 import { OperadoresService } from '../services/operadores.service.js';
 import { SincronizacionVentasService } from '../services/sincronizacionVentas.service.js';
-import type { ResponsableEvento } from '../repositories/logistica.repository.js';
+import { esErrorDeConexion, type ResponsableEvento } from '../repositories/logistica.repository.js';
+
+function responderErrorControlador(res: Response, error: any, mensajePorDefecto: string) {
+  if (error instanceof ValidationError) {
+    return res.status(error.statusCode).json({ error: error.message });
+  }
+  if (error instanceof RrhhError) {
+    return res.status(503).json({ error: error.message });
+  }
+  if (esErrorDeConexion(error)) {
+    return res.status(503).json({
+      error: 'No hay conexión con la base de datos de Logística. Intente nuevamente en unos momentos.',
+    });
+  }
+  return res.status(500).json({ error: mensajePorDefecto, detalle: error?.message });
+}
 
 /**
  * Responsable de una acción: el usuario autenticado por el middleware autenticar (token o x-user-*).
@@ -56,13 +72,15 @@ export class LogisticaController {
     }
   };
 
-  getPedidosPendientes = async (req: Request, res: Response) => {
+  getPedidosPendientes = async (_req: Request, res: Response) => {
     try {
+      // Lectura pura de OTs pendientes en BD: el pull automático hacia Ventas lo ejecuta
+      // únicamente el timer del servidor (VENTAS_SYNC_INTERVALO_MS > 0) o POST /integraciones/ventas/sincronizar.
       const pedidos = await this.service.getPedidosPendientes();
       res.json(pedidos);
     } catch (error: any) {
       console.error('Error al obtener pedidos pendientes:', error);
-      res.status(500).json({ error: 'Error interno al consultar pedidos pendientes', detalle: error.message });
+      responderErrorControlador(res, error, 'Error interno al consultar pedidos pendientes');
     }
   };
 
@@ -72,11 +90,10 @@ export class LogisticaController {
       const ot = await this.service.getOtById(id);
       res.json(ot);
     } catch (error: any) {
-      if (error instanceof ValidationError) {
-        return res.status(error.statusCode).json({ error: error.message });
+      if (!(error instanceof ValidationError)) {
+        console.error(`Error al obtener OT ${req.params.id}:`, error);
       }
-      console.error(`Error al obtener OT ${req.params.id}:`, error);
-      res.status(500).json({ error: 'Error interno al consultar orden de trabajo', detalle: error.message });
+      responderErrorControlador(res, error, 'Error interno al consultar orden de trabajo');
     }
   };
 
@@ -86,7 +103,7 @@ export class LogisticaController {
       res.json(transportistas);
     } catch (error: any) {
       console.error('Error al obtener transportistas:', error);
-      res.status(500).json({ error: 'Error interno al consultar transportistas', detalle: error.message });
+      responderErrorControlador(res, error, 'Error interno al consultar transportistas');
     }
   };
 
@@ -144,7 +161,7 @@ export class LogisticaController {
       res.json(guias);
     } catch (error: any) {
       console.error('Error al consultar tracking:', error);
-      res.status(500).json({ error: 'Error interno al consultar bitácora de tracking', detalle: error.message });
+      responderErrorControlador(res, error, 'Error interno al consultar bitácora de tracking');
     }
   };
 
@@ -192,7 +209,7 @@ export class LogisticaController {
       res.json(compras);
     } catch (error: any) {
       console.error('Error al obtener compras pendientes:', error);
-      res.status(500).json({ error: 'Error al consultar órdenes de compra', detalle: error.message });
+      responderErrorControlador(res, error, 'Error al consultar órdenes de compra');
     }
   };
 
@@ -202,11 +219,10 @@ export class LogisticaController {
       const compra = await this.service.getCompraById(id);
       res.json(compra);
     } catch (error: any) {
-      if (error instanceof ValidationError) {
-        return res.status(error.statusCode).json({ error: error.message });
+      if (!(error instanceof ValidationError)) {
+        console.error(`Error al obtener orden de compra ${req.params.id}:`, error);
       }
-      console.error(`Error al obtener orden de compra ${req.params.id}:`, error);
-      res.status(500).json({ error: 'Error al consultar orden de compra', detalle: error.message });
+      responderErrorControlador(res, error, 'Error al consultar orden de compra');
     }
   };
 
@@ -219,11 +235,10 @@ export class LogisticaController {
       const resultado = await this.service.registrarRecepcion(payload);
       res.status(201).json(resultado);
     } catch (error: any) {
-      if (error instanceof ValidationError) {
-        return res.status(error.statusCode).json({ error: error.message });
+      if (!(error instanceof ValidationError)) {
+        console.error('Error al registrar recepción en muelle:', error);
       }
-      console.error('Error al registrar recepción en muelle:', error);
-      res.status(500).json({ error: 'Error transaccional al registrar recepción', detalle: error.message });
+      responderErrorControlador(res, error, 'Error transaccional al registrar recepción');
     }
   };
 
@@ -233,7 +248,7 @@ export class LogisticaController {
       res.json(recepciones);
     } catch (error: any) {
       console.error('Error al obtener historial de recepciones:', error);
-      res.status(500).json({ error: 'Error al consultar historial de recepciones', detalle: error.message });
+      responderErrorControlador(res, error, 'Error al consultar historial de recepciones');
     }
   };
 
@@ -242,7 +257,7 @@ export class LogisticaController {
       res.json(await this.service.getEmpleados());
     } catch (error: any) {
       console.error('Error al obtener empleados:', error);
-      res.status(500).json({ error: 'Error al consultar empleados', detalle: error.message });
+      responderErrorControlador(res, error, 'Error al consultar empleados');
     }
   };
 

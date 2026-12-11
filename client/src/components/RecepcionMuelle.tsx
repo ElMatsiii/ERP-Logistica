@@ -312,15 +312,6 @@ export const RecepcionMuelle: React.FC = () => {
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden mb-8">
         <div className="bg-[#e52521] p-6 text-white flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center space-x-2 mb-1.5">
-              <span className="bg-red-700/80 text-white text-xs font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider flex items-center border border-red-500/40">
-                <Inbox className="w-3.5 h-3.5 mr-1" />
-                Flujo de Entrada (HU-06)
-              </span>
-              <span className="bg-[#ffcf00] text-slate-900 text-xs font-bold px-2 py-0.5 rounded shadow-xs">
-                Compras → Logística → Inventario
-              </span>
-            </div>
             <h1 className="text-2xl font-black tracking-tight text-white flex items-center">
               Recepción de Mercadería en Muelle de Descarga
             </h1>
@@ -392,7 +383,7 @@ export const RecepcionMuelle: React.FC = () => {
       {errorCarga && (
         <div className="mb-6 p-4 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-sm flex items-center space-x-2">
           <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0" />
-          <span>{errorCarga} Mostrando datos respaldados en fallbackData local.</span>
+          <span>{errorCarga}</span>
         </div>
       )}
 

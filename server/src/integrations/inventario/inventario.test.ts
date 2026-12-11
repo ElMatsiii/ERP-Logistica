@@ -253,9 +253,18 @@ describe('Integración Inventario - cliente simulado', () => {
 
 // ---------------------------------------------------------------------------
 describe('Integración Inventario - selección de cliente', () => {
-  it('sin INVENTARIO_API_URL usa el simulado; con URL usa el real', () => {
-    assert.equal(crearClienteInventario({}).modo, 'simulado');
-    assert.equal(crearClienteInventario({ INVENTARIO_API_URL: '  ' }).modo, 'simulado');
+  it('sin INVENTARIO_API_URL nunca usa mock silenciosamente; con URL usa el real', async () => {
+    const sinUrl = crearClienteInventario({});
+    assert.equal(sinUrl.modo, 'real');
+    assert.equal((await sinUrl.verificarConexion()).ok, false);
+    await assert.rejects(() => sinUrl.obtenerBodegas(), InventarioError);
+
+    const vacia = crearClienteInventario({ INVENTARIO_API_URL: '  ' });
+    assert.equal(vacia.modo, 'real');
+    await assert.rejects(() => vacia.obtenerProducto(1), InventarioError);
+
+    assert.equal(crearClienteInventario({ INVENTARIO_MODO: 'simulado' }).modo, 'simulado');
+
     assert.equal(
       crearClienteInventario({ INVENTARIO_API_URL: 'http://localhost:3000/api/v1', INVENTARIO_API_KEY: 'x'.repeat(20) }).modo,
       'real'

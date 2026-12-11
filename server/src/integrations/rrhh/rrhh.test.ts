@@ -688,12 +688,18 @@ describe('RRHH · Selección de cliente (RRHH_MODO)', () => {
     assert.ok(crearClienteRrhh({ RRHH_MODO: 'simulado' }) instanceof ClienteRrhhSimulado);
   });
 
-  it('vacío o inválido cae en simulado (nunca lee rrhh por accidente)', () => {
-    for (const RRHH_MODO of [undefined, '', '  ', 'real', 'produccion']) {
+  it('vacío usa modo bd por defecto (sin fallback silencioso a simulado) e inválido lanza error', () => {
+    for (const RRHH_MODO of [undefined, '', '  ']) {
       const { ejecutor, consultas } = ejecutorFalso();
       const cliente = crearClienteRrhh({ RRHH_MODO }, ejecutor);
-      assert.equal(cliente.modo, 'simulado', `RRHH_MODO=${RRHH_MODO}`);
+      assert.ok(cliente instanceof ClienteRrhhBd, `RRHH_MODO=${RRHH_MODO}`);
+      assert.equal(cliente.modo, 'bd', `RRHH_MODO=${RRHH_MODO}`);
       assert.equal(consultas.length, 0);
+    }
+
+    for (const RRHH_MODO of ['real', 'produccion']) {
+      const { ejecutor } = ejecutorFalso();
+      assert.throws(() => crearClienteRrhh({ RRHH_MODO }, ejecutor), /no es válido/);
     }
   });
 

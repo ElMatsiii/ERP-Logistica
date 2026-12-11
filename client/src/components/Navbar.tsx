@@ -7,7 +7,6 @@ import {
   ChevronDown,
   CheckCircle2,
   Users,
-  Radio,
   LogOut,
   ArrowLeftCircle,
   BadgeCheck,
@@ -318,7 +317,7 @@ export const Navbar: React.FC = () => {
 
 // Pestañas de navegación ubicadas sobre el título de cada página
 export const NavTabs: React.FC<NavTabsProps> = ({ activeTab, setActiveTab }) => {
-  const { canAccessTab, user } = useAuth();
+  const { canAccessTab } = useAuth();
 
   const emisionPermitida = canAccessTab('emision');
   const trackingPermitido = canAccessTab('tracking');
@@ -391,17 +390,6 @@ export const NavTabs: React.FC<NavTabsProps> = ({ activeTab, setActiveTab }) => 
             </button>
           )}
         </nav>
-
-        {/* Indicador de rol activo y alcance */}
-        <div className="flex items-center space-x-2 text-xs text-slate-500 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 self-start sm:self-auto">
-          <Radio className="w-3.5 h-3.5 text-emerald-500 animate-pulse" />
-          <span>Vista activa:</span>
-          <strong className="text-slate-800">{user.nombre}</strong>
-          <span className="text-slate-300">|</span>
-          <span className="bg-slate-200 text-slate-700 px-1.5 py-0.5 rounded font-medium text-[11px]">
-            {user.rol_nombre}
-          </span>
-        </div>
 
       </div>
     </div>
