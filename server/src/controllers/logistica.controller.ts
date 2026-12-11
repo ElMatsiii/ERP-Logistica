@@ -72,22 +72,10 @@ export class LogisticaController {
     }
   };
 
-  getPedidosPendientes = async (req: Request, res: Response) => {
+  getPedidosPendientes = async (_req: Request, res: Response) => {
     try {
-      // Consumo automático de pedidos pagados desde Ventas (con cooldown y single-flight).
-      // Si Ventas no responde temporalmente, se advierte en consola y se muestran las OTs ya sincronizadas en BD.
-      try {
-        await this.sincronizacionVentas.sincronizarAutomatica({
-          forzar: String(req.query.refrescar ?? '').toLowerCase() === 'true',
-          usuario_sesion_id_empleado: req.usuario?.id_empleado,
-        });
-      } catch (syncError: any) {
-        console.warn(
-          '[Ventas] Sincronización automática al consultar pedidos pendientes falló:',
-          syncError?.message || syncError
-        );
-      }
-
+      // Lectura pura de OTs pendientes en BD: el pull automático hacia Ventas lo ejecuta
+      // únicamente el timer del servidor (VENTAS_SYNC_INTERVALO_MS > 0) o POST /integraciones/ventas/sincronizar.
       const pedidos = await this.service.getPedidosPendientes();
       res.json(pedidos);
     } catch (error: any) {

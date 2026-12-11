@@ -183,12 +183,9 @@ export async function prepararDerivacionPostventa(guiaId: string): Promise<{ inc
  * ========================================================================= */
 
 export async function fetchPedidosPendientes(forceRefresh = false): Promise<OTPicking[]> {
-  const url = forceRefresh
-    ? `${API_BASE}/pedidos-pendientes?refrescar=true`
-    : `${API_BASE}/pedidos-pendientes`;
   return conCache(
     'pedidos_pendientes',
-    () => solicitar<OTPicking[]>(url, { mensajeError: 'Error al obtener órdenes de trabajo pendientes' }),
+    () => solicitar<OTPicking[]>(`${API_BASE}/pedidos-pendientes`, { mensajeError: 'Error al obtener órdenes de trabajo pendientes' }),
     15 * 1000,
     forceRefresh
   );

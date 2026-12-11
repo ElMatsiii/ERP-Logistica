@@ -151,9 +151,9 @@ Logística no tiene formulario de usuario y contraseña: **la sesión se inicia 
 
 | Variable | Archivo | Valor |
 |---|---|---|
-| `AUTH_MODO` | `.env` | `jwt`: exige `Authorization: Bearer <token>` emitido por RRHH. `simulado`: además acepta cabeceras `x-user-*`, solo para desarrollo y tests. Un valor desconocido impide arrancar |
-| `RRHH_MODO` | `.env` | `bd`: lee el esquema `rrhh` real. `simulado`: empleados de prueba en memoria, sin tocar `rrhh`. Vacío = simulado |
-| `JWT_SECRET` | `.env` | El mismo secreto con que RRHH firma sus tokens (HS256). Se pide al grupo de RRHH. Con `AUTH_MODO=jwt` y sin secreto, **el servidor no arranca** |
+| `AUTH_MODO` | `.env` | `jwt` (por defecto, incluso si queda vacía): exige `Authorization: Bearer <token>` emitido por RRHH. `simulado`: además acepta cabeceras `x-user-*`, solo explícito para desarrollo y tests. Un valor desconocido impide arrancar |
+| `RRHH_MODO` | `.env` | `bd` (por defecto, incluso si queda vacía): lee el esquema `rrhh` real. `simulado`: empleados de prueba en memoria, solo explícito para tests |
+| `JWT_SECRET` | `.env` | El mismo secreto con que RRHH firma sus tokens (HS256). Se pide al grupo de RRHH. Con `AUTH_MODO=jwt` (o vacío) y sin secreto, **el servidor no arranca** |
 | `JWT_EXPIRES_IN` | `.env` | Duración del token: `8h` por defecto, igual que RRHH |
 | `VITE_RRHH_PORTAL_URL` | `client/.env` | URL del portal de RRHH. La usan "Ir al portal", "Volver al portal" y "Cerrar sesión". Vacía = sin enlace |
 
@@ -200,13 +200,27 @@ Logística consulta y confirma stock en la API REST de Inventario (`server/src/i
 
 | Variable | Valor |
 |---|---|
-| `INVENTARIO_API_URL` | URL base con `/api/v1`. **Vacía = modo simulado**: no se llama a Inventario y se usan datos en memoria |
+| `INVENTARIO_API_URL` | URL base con `/api/v1`. Obligatoria en runtime: **si queda vacía no hay fallback a mock** y los endpoints que dependen de Inventario responden `503` |
 | `INVENTARIO_API_KEY` | API key del módulo `logistica`, entregada por Inventario (se envía como `Authorization: Bearer`) |
 | `INVENTARIO_TIMEOUT_MS` | Espera máxima por llamada (por defecto `8000`) |
+| `INVENTARIO_MODO` | Opcional. Solo `simulado` (con `INVENTARIO_API_URL` vacía) activa datos en memoria para pruebas automatizadas |
 
 - Si Inventario corre en tu máquina, la URL es `http://localhost:3000/api/v1` con `npm run dev` y `http://host.docker.internal:3000/api/v1` desde el contenedor.
-- Al iniciar, el servidor indica en consola si usa el cliente **REAL** o **SIMULADO**.
-- `GET /api/logistica/integraciones/inventario` muestra el modo y si Inventario responde (`503` si no).
+- Al iniciar, el servidor valida `INVENTARIO_API_URL` (y advierte si falta).
+- `GET /api/logistica/integraciones/inventario` muestra el modo y si Inventario responde (`503` si falta configurar o no responde).
+
+### 6b. Integración con Ventas / E-Commerce
+
+Logística consume pedidos pagados de Ventas mediante HTTP REST de solo lectura (`server/src/integrations/ventas/`) y ofrece endpoints de cobertura, cotización y tracking en [`INTEGRACION_VENTAS.md`](INTEGRACION_VENTAS.md).
+
+| Variable | Valor |
+|---|---|
+| `VENTAS_API_URL` | URL base del backend de Ventas (`http://localhost:5000`). Obligatoria en runtime: **si queda vacía no hay fallback a mock** y responde `503` |
+| `VENTAS_API_KEY` | Clave de servicio entregada por Ventas (`Authorization: Bearer`) |
+| `VENTAS_TIMEOUT_MS` | Espera máxima por llamada (por defecto `8000`) |
+| `VENTAS_SYNC_INTERVALO_MS` | Intervalo de sincronización automática en servidor (ms). Por defecto `0` (desactivado para no crear OTs en Neon durante desarrollo); usar p. ej. `30000` en la demo |
+| `VENTAS_SOLO_OTS_REALES` | `false` por defecto (lista todas las OTs pendientes en `log_ot_picking`). `true` restringe Emisión a OTs importadas desde Ventas (`OT-V-*`) |
+| `VENTAS_MODO` | Opcional. Solo `simulado` (con `VENTAS_API_URL` vacía) activa pedidos en memoria para pruebas automatizadas |
 
 ### Integración con CRM (tracking)
 

@@ -42,6 +42,16 @@ export interface EmisionGuiaData {
 }
 
 /**
+ * Controla si Emisión lista únicamente OTs importadas desde Ventas (prefijo OT-V-).
+ * Por defecto es `false` para mantener visibles las OTs existentes en `log_ot_picking`
+ * cuando el módulo de Ventas no está levantado. Activar con VENTAS_SOLO_OTS_REALES=true.
+ */
+export function soloOtsDeVentas(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = env.VENTAS_SOLO_OTS_REALES?.trim().toLowerCase();
+  return raw === 'true' || raw === '1' || raw === 'si';
+}
+
+/**
  * true si Prisma no pudo llegar a la base (servidor caído, URL mala).
  * Los servicios y controladores usan esta función para responder 503 sin usar datos mock.
  */
@@ -263,15 +273,15 @@ export class LogisticaRepository {
   }
 
   /**
-   * OT reales importadas desde Ventas (prefijo OT-V-) que todavía no tienen guía
-   * (un pedido se despacha en una sola guía). Excluye OTs semilla locales antiguas.
+   * Órdenes de trabajo pendientes sin guía emitida (un pedido se despacha en una sola guía).
+   * Si VENTAS_SOLO_OTS_REALES=true, filtra únicamente OTs importadas desde Ventas (prefijo OT-V-).
    */
   async getPedidosPendientes() {
+    const where: Prisma.log_ot_pickingWhereInput = soloOtsDeVentas()
+      ? { guias: { none: {} }, id: { startsWith: 'OT-V-' } }
+      : { guias: { none: {} } };
     return prisma.log_ot_picking.findMany({
-      where: {
-        guias: { none: {} },
-        id: { startsWith: 'OT-V-' },
-      },
+      where,
       include: {
         direccion: {
           include: {
