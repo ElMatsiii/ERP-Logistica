@@ -6,7 +6,7 @@ import {
   type ClienteVentas,
   type PedidoPagadoVentas,
 } from '../integrations/ventas/index.js';
-import type { CrearOtDesdePedidoVentasData } from '../repositories/logistica.repository.js';
+import { soloOtsDeVentas, type CrearOtDesdePedidoVentasData } from '../repositories/logistica.repository.js';
 import { SincronizacionVentasService } from './sincronizacionVentas.service.js';
 import { ValidationError } from './errores.js';
 
@@ -284,5 +284,16 @@ describe('SincronizacionVentasService (pull idempotente Ventas -> Logística)', 
     assert.equal(llamadasVentas, 2);
     assert.equal(r4?.creadas.length, 0);
     assert.equal(r4?.omitidos_existentes.length, 1);
+  });
+
+  it('soloOtsDeVentas es false por defecto y solo se activa con VENTAS_SOLO_OTS_REALES=true|1|si', () => {
+    assert.equal(soloOtsDeVentas({}), false);
+    assert.equal(soloOtsDeVentas({ VENTAS_SOLO_OTS_REALES: '' }), false);
+    assert.equal(soloOtsDeVentas({ VENTAS_SOLO_OTS_REALES: 'false' }), false);
+    assert.equal(soloOtsDeVentas({ VENTAS_SOLO_OTS_REALES: '0' }), false);
+    assert.equal(soloOtsDeVentas({ VENTAS_SOLO_OTS_REALES: 'true' }), true);
+    assert.equal(soloOtsDeVentas({ VENTAS_SOLO_OTS_REALES: ' TRUE ' }), true);
+    assert.equal(soloOtsDeVentas({ VENTAS_SOLO_OTS_REALES: '1' }), true);
+    assert.equal(soloOtsDeVentas({ VENTAS_SOLO_OTS_REALES: 'si' }), true);
   });
 });

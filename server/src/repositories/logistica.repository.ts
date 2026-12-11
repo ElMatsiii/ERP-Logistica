@@ -42,6 +42,16 @@ export interface EmisionGuiaData {
 }
 
 /**
+ * Controla si Emisión lista únicamente OTs importadas desde Ventas (prefijo OT-V-).
+ * Por defecto es `false` para mantener visibles las OTs existentes en `log_ot_picking`
+ * cuando el módulo de Ventas no está levantado. Activar con VENTAS_SOLO_OTS_REALES=true.
+ */
+export function soloOtsDeVentas(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = env.VENTAS_SOLO_OTS_REALES?.trim().toLowerCase();
+  return raw === 'true' || raw === '1' || raw === 'si';
+}
+
+/**
  * true si Prisma no pudo llegar a la base (servidor caído, URL mala).
  * Los servicios y controladores usan esta función para responder 503 sin usar datos mock.
  */
@@ -282,11 +292,14 @@ export class LogisticaRepository {
   }
 
   /**
-   * OT reales importadas desde Ventas (prefijo OT-V-) que todavía no tienen guía
-   * (un pedido se despacha en una sola guía). Excluye OTs semilla locales antiguas.
+   * Órdenes de trabajo pendientes sin guía emitida (un pedido se despacha en una sola guía).
+   * Si VENTAS_SOLO_OTS_REALES=true, filtra únicamente OTs importadas desde Ventas (prefijo OT-V-).
    * Consolidado en 1 sola consulta SQL (evita 5 round-trips en cascada de Prisma).
    */
   async getPedidosPendientes() {
+    const filtroSoloVentas = soloOtsDeVentas()
+      ? Prisma.sql`AND ot.id LIKE 'OT-V-%'`
+      : Prisma.empty;
     const filas = await prisma.$queryRaw<any[]>(Prisma.sql`
       SELECT ot.id,
              ot.id_pedido,
@@ -337,10 +350,10 @@ export class LogisticaRepository {
         FROM logistica.log_ot_picking_detalle l
         WHERE l.ot_id = ot.id
       ) det ON true
-      WHERE ot.id LIKE 'OT-V-%'
-        AND NOT EXISTS (
-          SELECT 1 FROM logistica.log_guia_despacho g WHERE g.ot_id = ot.id
-        )
+      WHERE NOT EXISTS (
+        SELECT 1 FROM logistica.log_guia_despacho g WHERE g.ot_id = ot.id
+      )
+      ${filtroSoloVentas}
       ORDER BY ot.fecha_creacion DESC
     `);
 

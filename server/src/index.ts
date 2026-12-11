@@ -36,9 +36,9 @@ const app = crearApp({ configAuth, configModulos, sincronizacionVentas, clientUr
 
 const INTERVALO_SYNC_VENTAS_MS = (() => {
   const raw = process.env.VENTAS_SYNC_INTERVALO_MS?.trim();
-  if (raw === undefined || raw === '') return 30_000;
+  if (raw === undefined || raw === '') return 0;
   const parsed = Number(raw);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 30_000;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 })();
 
 async function ejecutarSincronizacionVentasPeriodica(forzar = false) {
@@ -87,12 +87,14 @@ app.listen(PORT, async () => {
     console.warn(`[WARN] RRHH no disponible (modo ${rrhh.modo}): ${rrhh.error}`);
   }
 
-  // Consumo continuo y automático de pedidos pagados desde Ventas
+  // Consumo continuo y automático de pedidos pagados desde Ventas (desactivado si VENTAS_SYNC_INTERVALO_MS=0)
   if (dbOk && INTERVALO_SYNC_VENTAS_MS > 0) {
     console.log(`[Ventas] Sincronización automática activa cada ${Math.round(INTERVALO_SYNC_VENTAS_MS / 1000)} s.`);
     void ejecutarSincronizacionVentasPeriodica(true);
     setInterval(() => {
       void ejecutarSincronizacionVentasPeriodica(true);
     }, INTERVALO_SYNC_VENTAS_MS);
+  } else if (dbOk) {
+    console.log('[Ventas] Sincronización automática desactivada (VENTAS_SYNC_INTERVALO_MS=0).');
   }
 });

@@ -72,39 +72,10 @@ export class LogisticaController {
     }
   };
 
-  getPedidosPendientes = async (req: Request, res: Response) => {
+  getPedidosPendientes = async (_req: Request, res: Response) => {
     try {
-      const forzar = String(req.query.refrescar ?? '').toLowerCase() === 'true';
-
-      if (forzar) {
-        // Al pulsar "Actualizar Datos", esperar el pull fresco antes de responder
-        try {
-          await this.sincronizacionVentas.sincronizarAutomatica({
-            forzar: true,
-            usuario_sesion_id_empleado: req.usuario?.id_empleado,
-          });
-        } catch (syncError: any) {
-          console.warn(
-            '[Ventas] Sincronización forzada al consultar pedidos pendientes falló:',
-            syncError?.message || syncError
-          );
-        }
-      } else {
-        // En carga normal de vista, disparar sincronización en segundo plano sin bloquear la respuesta
-        // (el servidor además sincroniza automáticamente al arrancar y cada 30 s)
-        void this.sincronizacionVentas
-          .sincronizarAutomatica({
-            forzar: false,
-            usuario_sesion_id_empleado: req.usuario?.id_empleado,
-          })
-          .catch((syncError: any) => {
-            console.warn(
-              '[Ventas] Sincronización en segundo plano al consultar pedidos pendientes falló:',
-              syncError?.message || syncError
-            );
-          });
-      }
-
+      // Lectura pura de OTs pendientes en BD: el pull automático hacia Ventas lo ejecuta
+      // únicamente el timer del servidor (VENTAS_SYNC_INTERVALO_MS > 0) o POST /integraciones/ventas/sincronizar.
       const pedidos = await this.service.getPedidosPendientes();
       res.json(pedidos);
     } catch (error: any) {

@@ -52,11 +52,10 @@ export function leerConfigAuth(env: NodeJS.ProcessEnv = process.env): ConfigAuth
 
   const modoTexto = env.AUTH_MODO?.trim().toLowerCase() ?? '';
   let modo: ModoAuth;
-  if (modoTexto === 'jwt' || modoTexto === 'simulado') {
-    modo = modoTexto;
-  } else if (modoTexto === '') {
+  if (modoTexto === '' || modoTexto === 'jwt') {
+    modo = 'jwt';
+  } else if (modoTexto === 'simulado') {
     modo = 'simulado';
-    advertencias.push('AUTH_MODO vacío: se usa el modo simulado (cabeceras x-user-*). No usar así en la demo ni en producción.');
   } else {
     throw new ConfigAuthError(`AUTH_MODO="${env.AUTH_MODO}" no es válido. Use "jwt" o "simulado".`);
   }

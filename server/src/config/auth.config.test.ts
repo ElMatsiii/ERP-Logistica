@@ -28,10 +28,14 @@ describe('Configuración de autenticación (AUTH_MODO / JWT)', () => {
       assert.equal(leerConfigAuth({ AUTH_MODO: 'Simulado' }).modo, 'simulado');
     });
 
-    it('vacío usa simulado con una advertencia', () => {
-      const config = leerConfigAuth({});
-      assert.equal(config.modo, 'simulado');
-      assert.ok(config.advertencias.some((a) => a.includes('AUTH_MODO vacío')));
+    it('vacío usa jwt por defecto (sin caer en simulado) y exige JWT_SECRET', () => {
+      assert.throws(
+        () => leerConfigAuth({}),
+        (err: unknown) => err instanceof ConfigAuthError && /AUTH_MODO=jwt requiere JWT_SECRET/.test(err.message)
+      );
+      const config = leerConfigAuth({ JWT_SECRET: SECRETO });
+      assert.equal(config.modo, 'jwt');
+      assert.equal(config.jwtSecret, SECRETO);
     });
 
     it('un valor desconocido impide arrancar (no cae en simulado por un error de tipeo)', () => {
@@ -72,7 +76,7 @@ describe('Configuración de autenticación (AUTH_MODO / JWT)', () => {
   describe('JWT_EXPIRES_IN', () => {
     it('por defecto son 8 horas, como RRHH', () => {
       assert.equal(DURACION_TOKEN_POR_DEFECTO_SEG, 28800);
-      assert.equal(leerConfigAuth({ JWT_EXPIRES_IN: '' }).jwtExpiresInSeg, 28800);
+      assert.equal(leerConfigAuth({ JWT_SECRET: SECRETO, JWT_EXPIRES_IN: '' }).jwtExpiresInSeg, 28800);
     });
 
     it('acepta segundos o número con unidad s, m, h, d', () => {
