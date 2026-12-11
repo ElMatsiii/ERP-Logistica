@@ -204,14 +204,29 @@ export class LogisticaRepository {
     return this.clienteRrhh ?? obtenerClienteRrhh();
   }
 
-  // Caches en memoria para acelerar cotizaciones y navegación
+  // Caches en memoria con single-flight para evitar round-trips redundantes a Neon
   private cacheTransportistas: any[] | null = null;
   private cacheTransportistasExpira = 0;
+  private enVueloTransportistas: Promise<any[]> | null = null;
   private cacheComunas: any[] | null = null;
   private cacheComunasExpira = 0;
-  private cacheCoberturas = new Map<string, { data: any; expira: number }>();
-  private cacheTarifas = new Map<string, { data: any; expira: number }>();
   private cacheComunasOt = new Map<string, { comuna_id: number; comuna_nombre: string | null }>();
+
+  // Caches operativos cortos (invalidados automáticamente en cada escritura)
+  private cacheTrackingGuias: any[] | null = null;
+  private cacheTrackingExpira = 0;
+  private enVueloTracking: Promise<any[]> | null = null;
+  private cacheDatosKpis: { fuente: 'postgresql'; guias: any[]; ots: any[]; recepciones: any[] } | null = null;
+  private cacheDatosKpisExpira = 0;
+  private enVueloKpis: Promise<{ fuente: 'postgresql'; guias: any[]; ots: any[]; recepciones: any[] }> | null = null;
+
+  /** Invalida los caches operativos tras cualquier escritura en logistica.* */
+  invalidarCachesOperativos(): void {
+    this.cacheTrackingGuias = null;
+    this.cacheTrackingExpira = 0;
+    this.cacheDatosKpis = null;
+    this.cacheDatosKpisExpira = 0;
+  }
 
   /**
    * Obtiene la lista de comunas registradas (con caché en memoria).
@@ -221,13 +236,18 @@ export class LogisticaRepository {
     if (this.cacheComunas && this.cacheComunasExpira > ahora) {
       return this.cacheComunas;
     }
-    const resultado = await prisma.log_comuna.findMany({
-      include: { region: true },
-      orderBy: { nombre: 'asc' },
-    });
-    this.cacheComunas = resultado;
+    const filas = await prisma.$queryRaw<any[]>(Prisma.sql`
+      SELECT c.id,
+             c.region_id,
+             c.nombre,
+             json_build_object('id', r.id, 'nombre', r.nombre) AS region
+      FROM logistica.log_comuna c
+      JOIN logistica.log_region r ON r.id = c.region_id
+      ORDER BY c.nombre ASC
+    `);
+    this.cacheComunas = filas;
     this.cacheComunasExpira = ahora + 5 * 60 * 1000;
-    return resultado;
+    return filas;
   }
 
   /**
@@ -241,23 +261,22 @@ export class LogisticaRepository {
       const c = this.cacheComunasOt.get(otId)!;
       return { existe: true, comuna_id: c.comuna_id, comuna_nombre: c.comuna_nombre };
     }
-    const ot = await prisma.log_ot_picking.findUnique({
-      where: { id: otId },
-      select: {
-        id: true,
-        direccion: {
-          select: {
-            comuna_id: true,
-            comuna: {
-              select: { nombre: true },
-            },
-          },
-        },
-      },
-    });
+    const filas = await prisma.$queryRaw<
+      Array<{ id: string; comuna_id: number | null; comuna_nombre: string | null }>
+    >(Prisma.sql`
+      SELECT ot.id,
+             d.comuna_id,
+             c.nombre AS comuna_nombre
+      FROM logistica.log_ot_picking ot
+      LEFT JOIN logistica.log_direccion d ON d.id = ot.direccion_id
+      LEFT JOIN logistica.log_comuna c ON c.id = d.comuna_id
+      WHERE ot.id = ${otId}
+      LIMIT 1
+    `);
+    const ot = filas[0];
     if (!ot) return { existe: false, comuna_id: null, comuna_nombre: null };
-    const comunaId = ot.direccion?.comuna_id ?? null;
-    const comunaNombre = ot.direccion?.comuna?.nombre ?? null;
+    const comunaId = ot.comuna_id ?? null;
+    const comunaNombre = ot.comuna_nombre ?? null;
     if (comunaId) this.cacheComunasOt.set(otId, { comuna_id: comunaId, comuna_nombre: comunaNombre });
     return { existe: true, comuna_id: comunaId, comuna_nombre: comunaNombre };
   }
@@ -265,44 +284,82 @@ export class LogisticaRepository {
   /**
    * OT reales importadas desde Ventas (prefijo OT-V-) que todavía no tienen guía
    * (un pedido se despacha en una sola guía). Excluye OTs semilla locales antiguas.
+   * Consolidado en 1 sola consulta SQL (evita 5 round-trips en cascada de Prisma).
    */
   async getPedidosPendientes() {
-    return prisma.log_ot_picking.findMany({
-      where: {
-        guias: { none: {} },
-        id: { startsWith: 'OT-V-' },
-      },
-      include: {
-        direccion: {
-          include: {
-            comuna: {
-              include: {
-                region: true,
-              },
-            },
-          },
-        },
-        detalles: true,
-        guias: {
-          select: {
-            id: true,
-            num_seguimiento: true,
-            estado_actual: true,
-            fecha_emision: true,
-          },
-        },
-      },
-      orderBy: {
-        fecha_creacion: 'desc',
-      },
-    });
+    const filas = await prisma.$queryRaw<any[]>(Prisma.sql`
+      SELECT ot.id,
+             ot.id_pedido,
+             ot.id_operador,
+             ot.nombre_operador,
+             ot.estado::text AS estado,
+             ot.fecha_creacion,
+             ot.cliente_id,
+             ot.cliente_nombre,
+             ot.cliente_rut,
+             ot.direccion_id,
+             CASE WHEN d.id IS NOT NULL THEN json_build_object(
+               'id', d.id,
+               'cliente_id', d.cliente_id,
+               'cliente_nombre', d.cliente_nombre,
+               'cliente_rut', d.cliente_rut,
+               'comuna_id', d.comuna_id,
+               'calle', d.calle,
+               'numero', d.numero,
+               'depto', d.depto,
+               'referencia', d.referencia,
+               'activa', d.activa,
+               'comuna', CASE WHEN c.id IS NOT NULL THEN json_build_object(
+                 'id', c.id,
+                 'region_id', c.region_id,
+                 'nombre', c.nombre,
+                 'region', CASE WHEN r.id IS NOT NULL THEN json_build_object('id', r.id, 'nombre', r.nombre) ELSE NULL END
+               ) ELSE NULL END
+             ) ELSE NULL END AS direccion,
+             COALESCE(det.detalles, '[]'::json) AS detalles,
+             '[]'::json AS guias
+      FROM logistica.log_ot_picking ot
+      LEFT JOIN logistica.log_direccion d ON d.id = ot.direccion_id
+      LEFT JOIN logistica.log_comuna c ON c.id = d.comuna_id
+      LEFT JOIN logistica.log_region r ON r.id = c.region_id
+      LEFT JOIN LATERAL (
+        SELECT json_agg(
+                 json_build_object(
+                   'id', l.id,
+                   'ot_id', l.ot_id,
+                   'id_producto', l.id_producto,
+                   'sku', l.sku,
+                   'nombre_producto', l.nombre_producto,
+                   'cant_solicitada', l.cant_solicitada,
+                   'cant_recolectada', l.cant_recolectada
+                 ) ORDER BY l.id
+               ) AS detalles
+        FROM logistica.log_ot_picking_detalle l
+        WHERE l.ot_id = ot.id
+      ) det ON true
+      WHERE ot.id LIKE 'OT-V-%'
+        AND NOT EXISTS (
+          SELECT 1 FROM logistica.log_guia_despacho g WHERE g.ot_id = ot.id
+        )
+      ORDER BY ot.fecha_creacion DESC
+    `);
+
+    // Precalentar el mapa de comunas por OT para cotizaciones instantáneas
+    for (const ot of filas) {
+      const comunaId = ot.direccion?.comuna_id ?? null;
+      const comunaNombre = ot.direccion?.comuna?.nombre ?? null;
+      if (comunaId) {
+        this.cacheComunasOt.set(ot.id, { comuna_id: comunaId, comuna_nombre: comunaNombre });
+      }
+    }
+    return filas;
   }
 
   /**
    * Busca una OT por su identificador único (ej: "OT-V-16").
    */
   async getOtById(id: string) {
-    return prisma.log_ot_picking.findUnique({
+    const ot = await prisma.log_ot_picking.findUnique({
       where: { id },
       include: {
         detalles: true,
@@ -327,82 +384,141 @@ export class LogisticaRepository {
         },
       },
     });
+    if (ot?.direccion?.comuna_id) {
+      this.cacheComunasOt.set(ot.id, {
+        comuna_id: ot.direccion.comuna_id,
+        comuna_nombre: ot.direccion.comuna?.nombre ?? null,
+      });
+    }
+    return ot;
   }
 
   /**
-   * Verifica si existe cobertura vigente para un servicio y comuna (con caché de alta velocidad).
+   * Verifica si existe cobertura vigente para un servicio y comuna.
+   * Resuelve en 0 ms desde el catálogo precargado de transportistas/coberturas (sin round-trip extra).
    */
   async getCoberturaActiva(servicio_id: number, comuna_id: number) {
-    const key = `${servicio_id}_${comuna_id}`;
-    const ahora = Date.now();
-    const enCache = this.cacheCoberturas.get(key);
-    if (enCache && enCache.expira > ahora) {
-      return enCache.data;
+    const transportistas = await this.getTransportistasActivos();
+    for (const t of transportistas) {
+      const srv = (t.servicios || []).find((s: any) => s.id === servicio_id);
+      if (srv && Array.isArray(srv.coberturas)) {
+        const cob = srv.coberturas.find((c: any) => Number(c.comuna_id) === Number(comuna_id) && c.vigente);
+        return cob ?? null;
+      }
     }
-
-    const fechaActual = new Date();
-    const resultado = await prisma.log_cobertura.findFirst({
-      where: {
-        servicio_id,
-        comuna_id,
-        vigente: true,
-        vigencia_desde: { lte: fechaActual },
-        vigencia_hasta: { gte: fechaActual },
-      },
-    });
-    this.cacheCoberturas.set(key, { data: resultado, expira: ahora + 5 * 60 * 1000 });
-    return resultado;
+    return null;
   }
 
   /**
-   * Obtiene la tarifa configurada para un servicio, comuna y rango de peso (con caché de alta velocidad).
+   * Obtiene la tarifa vigente configurada para un servicio, comuna y peso.
+   * Resuelve en 0 ms desde el catálogo precargado de transportistas/tarifas (sin round-trip extra).
    */
   async getTarifa(servicio_id: number, comuna_id: number, peso_kg: number) {
-    const key = `${servicio_id}_${comuna_id}_${peso_kg}`;
-    const ahora = Date.now();
-    const enCache = this.cacheTarifas.get(key);
-    if (enCache && enCache.expira > ahora) {
-      return enCache.data;
+    const transportistas = await this.getTransportistasActivos();
+    for (const t of transportistas) {
+      const srv = (t.servicios || []).find((s: any) => s.id === servicio_id);
+      if (srv && Array.isArray(srv.tarifas)) {
+        const candidatas = srv.tarifas
+          .filter(
+            (tar: any) =>
+              Number(tar.comuna_id) === Number(comuna_id) &&
+              Number(tar.peso_desde_kg) <= Number(peso_kg)
+          )
+          .sort((a: any, b: any) => Number(b.peso_hasta_kg) - Number(a.peso_hasta_kg));
+        return candidatas[0] ?? null;
+      }
     }
-
-    const fechaActual = new Date();
-    const resultado = await prisma.log_tarifa.findFirst({
-      where: {
-        servicio_id,
-        comuna_id,
-        vigencia_desde: { lte: fechaActual },
-        vigencia_hasta: { gte: fechaActual },
-        peso_desde_kg: { lte: peso_kg },
-      },
-      orderBy: {
-        peso_hasta_kg: 'desc',
-      },
-    });
-    this.cacheTarifas.set(key, { data: resultado, expira: ahora + 5 * 60 * 1000 });
-    return resultado;
+    return null;
   }
 
   /**
-   * Obtiene todos los transportistas activos con sus servicios (cacheados en memoria).
+   * Obtiene todos los transportistas activos con sus servicios, coberturas vigentes y tarifas vigentes
+   * en 1 sola consulta SQL (cacheado 5 min en memoria con deduplicación single-flight).
+   * Permite que tanto el servidor como el frontend evalúen cobertura y tarifa en 0 ms.
    */
   async getTransportistasActivos() {
     const ahora = Date.now();
     if (this.cacheTransportistas && this.cacheTransportistasExpira > ahora) {
       return this.cacheTransportistas;
     }
+    if (this.enVueloTransportistas) {
+      return this.enVueloTransportistas;
+    }
 
-    const resultado = await prisma.log_transportista.findMany({
-      where: { activo: true },
-      include: {
-        servicios: {
-          where: { activo: true },
-        },
-      },
-      orderBy: { nombre: 'asc' },
-    });
-    this.cacheTransportistas = resultado;
-    this.cacheTransportistasExpira = ahora + 5 * 60 * 1000;
-    return resultado;
+    const promesa = prisma
+      .$queryRaw<any[]>(Prisma.sql`
+        SELECT t.id,
+               t.rut,
+               t.nombre,
+               t.contacto_email,
+               t.contacto_telefono,
+               t.factor_volumetrico_default,
+               t.activo,
+               COALESCE(srv.servicios, '[]'::json) AS servicios
+        FROM logistica.log_transportista t
+        LEFT JOIN LATERAL (
+          SELECT json_agg(
+                   json_build_object(
+                     'id', s.id,
+                     'transportista_id', s.transportista_id,
+                     'nombre', s.nombre,
+                     'dias_transito_comprometidos', s.dias_transito_comprometidos,
+                     'activo', s.activo,
+                     'coberturas', COALESCE((
+                       SELECT json_agg(
+                                json_build_object(
+                                  'id', cob.id,
+                                  'servicio_id', cob.servicio_id,
+                                  'comuna_id', cob.comuna_id,
+                                  'vigente', cob.vigente,
+                                  'vigencia_desde', cob.vigencia_desde,
+                                  'vigencia_hasta', cob.vigencia_hasta
+                                )
+                              )
+                       FROM logistica.log_cobertura cob
+                       WHERE cob.servicio_id = s.id
+                         AND cob.vigente = true
+                         AND cob.vigencia_desde <= NOW()
+                         AND cob.vigencia_hasta >= NOW()
+                     ), '[]'::json),
+                     'tarifas', COALESCE((
+                       SELECT json_agg(
+                                json_build_object(
+                                  'id', tar.id,
+                                  'servicio_id', tar.servicio_id,
+                                  'comuna_id', tar.comuna_id,
+                                  'peso_desde_kg', tar.peso_desde_kg::float8,
+                                  'peso_hasta_kg', tar.peso_hasta_kg::float8,
+                                  'precio_base', tar.precio_base::float8,
+                                  'precio_kg_adicional', tar.precio_kg_adicional::float8,
+                                  'vigencia_desde', tar.vigencia_desde,
+                                  'vigencia_hasta', tar.vigencia_hasta
+                                ) ORDER BY tar.peso_hasta_kg DESC
+                              )
+                       FROM logistica.log_tarifa tar
+                       WHERE tar.servicio_id = s.id
+                         AND tar.vigencia_desde <= NOW()
+                         AND tar.vigencia_hasta >= NOW()
+                     ), '[]'::json)
+                   ) ORDER BY s.id
+                 ) AS servicios
+          FROM logistica.log_servicio s
+          WHERE s.transportista_id = t.id AND s.activo = true
+        ) srv ON true
+        WHERE t.activo = true
+        ORDER BY t.nombre ASC
+      `)
+      .then((resultado) => {
+        this.cacheTransportistas = resultado;
+        this.cacheTransportistasExpira = Date.now() + 5 * 60 * 1000;
+        return resultado;
+      })
+      .finally(() => {
+        this.enVueloTransportistas = null;
+      });
+
+    this.enVueloTransportistas = promesa;
+    return promesa;
   }
 
   /**
@@ -455,7 +571,7 @@ export class LogisticaRepository {
     try {
       const existente = await prisma.log_incidencia.findUnique({ where: { evento_tracking_id: eventoId } });
       if (existente) return existente;
-      return await prisma.log_incidencia.create({
+      const creada = await prisma.log_incidencia.create({
         data: {
           guia_id: guiaId,
           evento_tracking_id: eventoId,
@@ -463,6 +579,8 @@ export class LogisticaRepository {
           descripcion,
         },
       });
+      this.invalidarCachesOperativos();
+      return creada;
     } catch (err) {
       if ((err as { code?: string }).code === 'P2002') {
         const existente = await prisma.log_incidencia.findUnique({ where: { evento_tracking_id: eventoId } });
@@ -481,6 +599,7 @@ export class LogisticaRepository {
       where: { id, id_caso_postventa: null },
       data: { id_caso_postventa: casoId },
     });
+    this.invalidarCachesOperativos();
     return prisma.log_incidencia.findUnique({ where: { id } });
   }
 
@@ -551,89 +670,195 @@ export class LogisticaRepository {
         where: { id: data.guia_id },
         include: INCLUDE_GUIA_COMPLETA,
       });
+    }).then((res: any) => {
+      this.invalidarCachesOperativos();
+      return res;
     });
   }
 
   /**
-   * Consulta guías de tracking con soporte de filtros.
+   * Carga todas las guías de tracking en 1 sola consulta SQL (evita 8 round-trips de Prisma),
+   * con caché corta de 20 s en servidor invalidada inmediatamente en cada escritura.
+   */
+  private async cargarTodasLasGuiasTracking(): Promise<any[]> {
+    const ahora = Date.now();
+    if (this.cacheTrackingGuias && this.cacheTrackingExpira > ahora) {
+      return this.cacheTrackingGuias;
+    }
+    if (this.enVueloTracking) {
+      return this.enVueloTracking;
+    }
+
+    const promesa = prisma
+      .$queryRaw<any[]>(Prisma.sql`
+        SELECT g.id,
+               g.ot_id,
+               g.transportista_id,
+               g.servicio_id,
+               g.direccion_id,
+               g.num_seguimiento,
+               g.factor_volumetrico_aplicado,
+               g.peso_real_total_kg::float8 AS peso_real_total_kg,
+               g.peso_volumetrico_total_kg::float8 AS peso_volumetrico_total_kg,
+               g.costo_envio::float8 AS costo_envio,
+               g.estado_actual,
+               g.fecha_emision,
+               CASE WHEN ot.id IS NOT NULL THEN json_build_object(
+                 'id', ot.id,
+                 'id_pedido', ot.id_pedido,
+                 'id_operador', ot.id_operador,
+                 'nombre_operador', ot.nombre_operador,
+                 'estado', ot.estado::text,
+                 'fecha_creacion', ot.fecha_creacion,
+                 'cliente_id', ot.cliente_id,
+                 'cliente_nombre', ot.cliente_nombre,
+                 'cliente_rut', ot.cliente_rut,
+                 'direccion_id', ot.direccion_id,
+                 'detalles', COALESCE(det.detalles, '[]'::json)
+               ) ELSE NULL END AS ot,
+               CASE WHEN t.id IS NOT NULL THEN json_build_object(
+                 'id', t.id,
+                 'rut', t.rut,
+                 'nombre', t.nombre,
+                 'contacto_email', t.contacto_email,
+                 'contacto_telefono', t.contacto_telefono,
+                 'factor_volumetrico_default', t.factor_volumetrico_default,
+                 'activo', t.activo
+               ) ELSE NULL END AS transportista,
+               CASE WHEN s.id IS NOT NULL THEN json_build_object(
+                 'id', s.id,
+                 'transportista_id', s.transportista_id,
+                 'nombre', s.nombre,
+                 'dias_transito_comprometidos', s.dias_transito_comprometidos,
+                 'activo', s.activo
+               ) ELSE NULL END AS servicio,
+               CASE WHEN d.id IS NOT NULL THEN json_build_object(
+                 'id', d.id,
+                 'cliente_id', d.cliente_id,
+                 'cliente_nombre', d.cliente_nombre,
+                 'cliente_rut', d.cliente_rut,
+                 'comuna_id', d.comuna_id,
+                 'calle', d.calle,
+                 'numero', d.numero,
+                 'depto', d.depto,
+                 'referencia', d.referencia,
+                 'activa', d.activa,
+                 'comuna', CASE WHEN c.id IS NOT NULL THEN json_build_object(
+                   'id', c.id,
+                   'region_id', c.region_id,
+                   'nombre', c.nombre,
+                   'region', CASE WHEN r.id IS NOT NULL THEN json_build_object('id', r.id, 'nombre', r.nombre) ELSE NULL END
+                 ) ELSE NULL END
+               ) ELSE NULL END AS direccion,
+               COALESCE(bul.bultos, '[]'::json) AS bultos,
+               COALESCE(ev.eventos, '[]'::json) AS eventos
+        FROM logistica.log_guia_despacho g
+        LEFT JOIN logistica.log_ot_picking ot ON ot.id = g.ot_id
+        LEFT JOIN logistica.log_transportista t ON t.id = g.transportista_id
+        LEFT JOIN logistica.log_servicio s ON s.id = g.servicio_id
+        LEFT JOIN logistica.log_direccion d ON d.id = g.direccion_id
+        LEFT JOIN logistica.log_comuna c ON c.id = d.comuna_id
+        LEFT JOIN logistica.log_region r ON r.id = c.region_id
+        LEFT JOIN LATERAL (
+          SELECT json_agg(
+                   json_build_object(
+                     'id', l.id,
+                     'ot_id', l.ot_id,
+                     'id_producto', l.id_producto,
+                     'sku', l.sku,
+                     'nombre_producto', l.nombre_producto,
+                     'cant_solicitada', l.cant_solicitada,
+                     'cant_recolectada', l.cant_recolectada
+                   ) ORDER BY l.id
+                 ) AS detalles
+          FROM logistica.log_ot_picking_detalle l
+          WHERE l.ot_id = g.ot_id
+        ) det ON true
+        LEFT JOIN LATERAL (
+          SELECT json_agg(
+                   json_build_object(
+                     'id', b.id,
+                     'guia_id', b.guia_id,
+                     'largo_cm', b.largo_cm::float8,
+                     'alto_cm', b.alto_cm::float8,
+                     'ancho_cm', b.ancho_cm::float8,
+                     'peso_real_kg', b.peso_real_kg::float8,
+                     'peso_volumetrico_kg', b.peso_volumetrico_kg::float8
+                   ) ORDER BY b.id
+                 ) AS bultos
+          FROM logistica.log_bulto b
+          WHERE b.guia_id = g.id
+        ) bul ON true
+        LEFT JOIN LATERAL (
+          SELECT json_agg(
+                   json_build_object(
+                     'id', e.id,
+                     'guia_id', e.guia_id,
+                     'estado', e.estado,
+                     'fecha_hora', e.fecha_hora,
+                     'usuario_responsable', e.usuario_responsable,
+                     'observacion', e.observacion,
+                     'id_empleado_responsable', e.id_empleado_responsable
+                   ) ORDER BY e.fecha_hora ASC
+                 ) AS eventos
+          FROM logistica.log_evento_tracking e
+          WHERE e.guia_id = g.id
+        ) ev ON true
+        ORDER BY g.fecha_emision DESC
+      `)
+      .then((filas) => {
+        this.cacheTrackingGuias = filas;
+        this.cacheTrackingExpira = Date.now() + 20 * 1000;
+        return filas;
+      })
+      .finally(() => {
+        this.enVueloTracking = null;
+      });
+
+    this.enVueloTracking = promesa;
+    return promesa;
+  }
+
+  /**
+   * Consulta guías de tracking con soporte de filtros (filtradas en < 1 ms desde la lectura consolidada).
    */
   async getTrackingGuias(filtros: FiltrosTracking) {
-    const where: any = {};
+    const todas = await this.cargarTodasLasGuiasTracking();
 
-    if (filtros.estado && filtros.estado.trim() !== '') {
-      where.estado_actual = {
-        equals: filtros.estado,
-        mode: 'insensitive',
-      };
+    const estado = filtros.estado?.trim().toLowerCase() || '';
+    const transportista = filtros.transportista?.trim().toLowerCase() || '';
+    const fecha = filtros.fecha?.trim() || '';
+    const q = filtros.busqueda?.trim().toLowerCase() || '';
+
+    if (!estado && !transportista && !fecha && !q) {
+      return todas;
     }
 
-    if (filtros.transportista && filtros.transportista.trim() !== '') {
-      where.transportista = {
-        nombre: {
-          contains: filtros.transportista,
-          mode: 'insensitive',
-        },
-      };
-    }
-
-    if (filtros.fecha && filtros.fecha.trim() !== '') {
-      const fechaInicio = new Date(filtros.fecha);
-      fechaInicio.setHours(0, 0, 0, 0);
-      const fechaFin = new Date(filtros.fecha);
-      fechaFin.setHours(23, 59, 59, 999);
-
-      where.fecha_emision = {
-        gte: fechaInicio,
-        lte: fechaFin,
-      };
-    }
-
-    if (filtros.busqueda && filtros.busqueda.trim() !== '') {
-      const q = filtros.busqueda.trim();
-      where.OR = [
-        { id: { contains: q, mode: 'insensitive' } },
-        { num_seguimiento: { contains: q, mode: 'insensitive' } },
-        { ot_id: { contains: q, mode: 'insensitive' } },
-        {
-          ot: {
-            cliente_nombre: { contains: q, mode: 'insensitive' },
-          },
-        },
-        {
-          direccion: {
-            cliente_nombre: { contains: q, mode: 'insensitive' },
-          },
-        },
-      ];
-    }
-
-    return prisma.log_guia_despacho.findMany({
-      where,
-      include: {
-        ot: {
-          include: {
-            detalles: true,
-          },
-        },
-        transportista: true,
-        servicio: true,
-        direccion: {
-          include: {
-            comuna: {
-              include: {
-                region: true,
-              },
-            },
-          },
-        },
-        bultos: true,
-        eventos: {
-          orderBy: { fecha_hora: 'asc' },
-        },
-      },
-      orderBy: {
-        fecha_emision: 'desc',
-      },
+    return todas.filter((g) => {
+      if (estado && String(g.estado_actual ?? '').toLowerCase() !== estado) {
+        return false;
+      }
+      if (transportista && !String(g.transportista?.nombre ?? '').toLowerCase().includes(transportista)) {
+        return false;
+      }
+      if (fecha) {
+        const emision = g.fecha_emision ? new Date(g.fecha_emision) : null;
+        if (!emision || Number.isNaN(emision.getTime())) return false;
+        const yyyy = emision.getFullYear();
+        const mm = String(emision.getMonth() + 1).padStart(2, '0');
+        const dd = String(emision.getDate()).padStart(2, '0');
+        if (`${yyyy}-${mm}-${dd}` !== fecha) return false;
+      }
+      if (q) {
+        const hit =
+          String(g.id ?? '').toLowerCase().includes(q) ||
+          String(g.num_seguimiento ?? '').toLowerCase().includes(q) ||
+          String(g.ot_id ?? '').toLowerCase().includes(q) ||
+          String(g.ot?.cliente_nombre ?? '').toLowerCase().includes(q) ||
+          String(g.direccion?.cliente_nombre ?? '').toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
     });
   }
 
@@ -710,6 +935,9 @@ export class LogisticaRepository {
       });
 
       return { nuevoEvento, guia: guiaActualizada };
+    }).then((res: any) => {
+      this.invalidarCachesOperativos();
+      return res;
     });
   }
 
@@ -805,6 +1033,9 @@ export class LogisticaRepository {
         where: { id: recepcionCreada.id },
         include: { detalles: true },
       });
+    }).then((res: any) => {
+      this.invalidarCachesOperativos();
+      return res;
     });
   }
 
@@ -818,6 +1049,27 @@ export class LogisticaRepository {
       where: { id_pedido: idPedido },
       select: { id: true, id_pedido: true, estado: true },
     });
+  }
+
+  /**
+   * Busca en lote todas las OTs existentes para una lista de id_pedido (1 sola consulta SQL).
+   */
+  async findOtsPorPedidoIds(
+    idsPedido: number[]
+  ): Promise<Map<number, { id: string; id_pedido: number; estado: string }>> {
+    const unicos = [...new Set(idsPedido.filter((id) => Number.isInteger(id) && id > 0))];
+    const mapa = new Map<number, { id: string; id_pedido: number; estado: string }>();
+    if (unicos.length === 0) return mapa;
+    const filas = await prisma.log_ot_picking.findMany({
+      where: { id_pedido: { in: unicos } },
+      select: { id: true, id_pedido: true, estado: true },
+    });
+    for (const f of filas) {
+      if (!mapa.has(f.id_pedido)) {
+        mapa.set(f.id_pedido, f);
+      }
+    }
+    return mapa;
   }
 
   /**
@@ -877,6 +1129,9 @@ export class LogisticaRepository {
         });
 
         return { creada: true, ot };
+      }).then((res: any) => {
+        if (res?.creada) this.invalidarCachesOperativos();
+        return res;
       });
     } catch (err: any) {
       // Condición de carrera concurrente sobre el mismo ot_id (OT-V-<id_pedido>)
@@ -889,23 +1144,55 @@ export class LogisticaRepository {
   }
 
   /**
-   * Consulta el historial de recepciones realizadas en muelle.
+   * Consulta el historial de recepciones realizadas en muelle en 1 consulta SQL (+ nombres de RRHH).
    */
   async getHistorialRecepciones() {
-    const recepciones = await prisma.log_recepcion.findMany({
-      include: {
-        detalles: true,
-      },
-      orderBy: { fecha_recepcion: 'desc' },
-    });
-    const nombres = await this.getNombresMaestros(
-      recepciones.map((r) => r.id_empleado_receptor),
-      recepciones.map((r) => r.id_proveedor).filter((id): id is number => id !== null)
-    );
+    const recepciones = await prisma.$queryRaw<any[]>(Prisma.sql`
+      SELECT rec.id,
+             rec.id_oc,
+             rec.id_proveedor,
+             rec.nro_guia_proveedor,
+             rec.id_empleado_receptor,
+             rec.fecha_recepcion,
+             rec.estado,
+             rec.observacion,
+             prov.razon_social::text AS proveedor,
+             COALESCE(det.detalles, '[]'::json) AS detalles
+      FROM logistica.log_recepcion rec
+      LEFT JOIN compras.compras_proveedor prov ON prov.id_proveedor = rec.id_proveedor
+      LEFT JOIN LATERAL (
+        SELECT json_agg(
+                 json_build_object(
+                   'id', d.id,
+                   'recepcion_id', d.recepcion_id,
+                   'id_producto', d.id_producto,
+                   'id_bodega', d.id_bodega,
+                   'cantidad_esperada', d.cantidad_esperada,
+                   'cantidad_recibida', d.cantidad_recibida,
+                   'cantidad_danada', d.cantidad_danada,
+                   'motivo_dano', d.motivo_dano
+                 ) ORDER BY d.id
+               ) AS detalles
+        FROM logistica.log_recepcion_detalle d
+        WHERE d.recepcion_id = rec.id
+      ) det ON true
+      ORDER BY rec.fecha_recepcion DESC
+    `);
+
+    const idsEmp = [...new Set(recepciones.map((r) => Number(r.id_empleado_receptor)).filter((id) => id > 0))];
+    const nombresEmp = new Map<number, string>();
+    if (idsEmp.length > 0) {
+      try {
+        (await this.rrhh.nombresEmpleados(idsEmp)).forEach((nombre, id) => nombresEmp.set(id, nombre));
+      } catch (err) {
+        console.warn('[WARN] No se pudieron leer nombres de RRHH:', (err as Error).message);
+      }
+    }
+
     return recepciones.map((r) => ({
       ...r,
-      nombre_empleado: nombres.empleados.get(r.id_empleado_receptor) ?? null,
-      proveedor: r.id_proveedor !== null ? nombres.proveedores.get(r.id_proveedor) ?? null : null,
+      nombre_empleado: nombresEmp.get(Number(r.id_empleado_receptor)) ?? null,
+      proveedor: r.proveedor ?? null,
     }));
   }
 
@@ -919,16 +1206,17 @@ export class LogisticaRepository {
     const unicosEmp = [...new Set(idsEmpleado)];
     const unicosProv = [...new Set(idsProveedor)];
     try {
-      if (unicosEmp.length > 0) {
-        (await this.rrhh.nombresEmpleados(unicosEmp)).forEach((nombre, id) => empleados.set(id, nombre));
-      }
-      if (unicosProv.length > 0) {
-        const filas = await prisma.$queryRaw<Array<{ id: number; nombre: string }>>(Prisma.sql`
-          SELECT p.id_proveedor AS id, p.razon_social::text AS nombre
-          FROM compras.compras_proveedor p
-          WHERE p.id_proveedor IN (${Prisma.join(unicosProv)})`);
-        filas.forEach((f) => proveedores.set(f.id, f.nombre));
-      }
+      const [resEmp, resProv] = await Promise.all([
+        unicosEmp.length > 0 ? this.rrhh.nombresEmpleados(unicosEmp) : Promise.resolve(new Map<number, string>()),
+        unicosProv.length > 0
+          ? prisma.$queryRaw<Array<{ id: number; nombre: string }>>(Prisma.sql`
+              SELECT p.id_proveedor AS id, p.razon_social::text AS nombre
+              FROM compras.compras_proveedor p
+              WHERE p.id_proveedor IN (${Prisma.join(unicosProv)})`)
+          : Promise.resolve([]),
+      ]);
+      resEmp.forEach((nombre, id) => empleados.set(id, nombre));
+      resProv.forEach((f) => proveedores.set(f.id, f.nombre));
     } catch (err) {
       console.warn('[WARN] No se pudieron leer nombres de RRHH o Compras:', (err as Error).message);
     }
@@ -937,7 +1225,8 @@ export class LogisticaRepository {
 
   /**
    * Obtiene los conjuntos de datos del esquema `logistica` requeridos para calcular
-   * KPIs operativos y gerenciales (despachos, picking y recepción en muelle).
+   * KPIs operativos y gerenciales en 1 sola ola paralela SQL (3 queries simultáneas en lugar de 11 en cascada),
+   * con caché de 30 s en servidor invalidada automáticamente en cada escritura.
    */
   async getDatosParaKpis(): Promise<{
     fuente: 'postgresql';
@@ -945,60 +1234,118 @@ export class LogisticaRepository {
     ots: any[];
     recepciones: any[];
   }> {
-    const [guias, ots, recepciones] = await Promise.all([
-      prisma.log_guia_despacho.findMany({
-        include: {
-          transportista: { select: { id: true, nombre: true } },
-          servicio: { select: { id: true, nombre: true, dias_transito_comprometidos: true } },
-          direccion: {
-            select: {
-              comuna: {
-                select: {
-                  id: true,
-                  nombre: true,
-                  region: { select: { id: true, nombre: true } },
-                },
-              },
-            },
-          },
-          ot: { select: { id: true, fecha_creacion: true } },
-          eventos: {
-            select: { estado: true, fecha_hora: true },
-            orderBy: { fecha_hora: 'asc' },
-          },
-          incidencias: {
-            select: { id: true, id_caso_postventa: true, resuelta: true },
-          },
-        },
-        orderBy: { fecha_emision: 'desc' },
-      }),
-      prisma.log_ot_picking.findMany({
-        select: {
-          id: true,
-          estado: true,
-          fecha_creacion: true,
-          detalles: {
-            select: { cant_solicitada: true, cant_recolectada: true },
-          },
-        },
-      }),
-      prisma.log_recepcion.findMany({
-        select: {
-          id: true,
-          fecha_recepcion: true,
-          estado: true,
-          detalles: {
-            select: {
-              cantidad_esperada: true,
-              cantidad_recibida: true,
-              cantidad_danada: true,
-              motivo_dano: true,
-            },
-          },
-        },
-      }),
-    ]);
+    const ahora = Date.now();
+    if (this.cacheDatosKpis && this.cacheDatosKpisExpira > ahora) {
+      return this.cacheDatosKpis;
+    }
+    if (this.enVueloKpis) {
+      return this.enVueloKpis;
+    }
 
-    return { fuente: 'postgresql', guias, ots, recepciones };
+    const promesa = Promise.all([
+      prisma.$queryRaw<any[]>(Prisma.sql`
+        SELECT g.id,
+               g.ot_id,
+               g.transportista_id,
+               g.servicio_id,
+               g.num_seguimiento,
+               g.peso_real_total_kg::float8 AS peso_real_total_kg,
+               g.peso_volumetrico_total_kg::float8 AS peso_volumetrico_total_kg,
+               g.costo_envio::float8 AS costo_envio,
+               g.estado_actual,
+               g.fecha_emision,
+               CASE WHEN t.id IS NOT NULL THEN json_build_object('id', t.id, 'nombre', t.nombre) ELSE NULL END AS transportista,
+               CASE WHEN s.id IS NOT NULL THEN json_build_object(
+                 'id', s.id,
+                 'nombre', s.nombre,
+                 'dias_transito_comprometidos', s.dias_transito_comprometidos
+               ) ELSE NULL END AS servicio,
+               CASE WHEN c.id IS NOT NULL THEN json_build_object(
+                 'comuna', json_build_object(
+                   'id', c.id,
+                   'nombre', c.nombre,
+                   'region', CASE WHEN r.id IS NOT NULL THEN json_build_object('id', r.id, 'nombre', r.nombre) ELSE NULL END
+                 )
+               ) ELSE NULL END AS direccion,
+               CASE WHEN ot.id IS NOT NULL THEN json_build_object('id', ot.id, 'fecha_creacion', ot.fecha_creacion) ELSE NULL END AS ot,
+               COALESCE(ev.eventos, '[]'::json) AS eventos,
+               COALESCE(inc.incidencias, '[]'::json) AS incidencias
+        FROM logistica.log_guia_despacho g
+        LEFT JOIN logistica.log_transportista t ON t.id = g.transportista_id
+        LEFT JOIN logistica.log_servicio s ON s.id = g.servicio_id
+        LEFT JOIN logistica.log_direccion d ON d.id = g.direccion_id
+        LEFT JOIN logistica.log_comuna c ON c.id = d.comuna_id
+        LEFT JOIN logistica.log_region r ON r.id = c.region_id
+        LEFT JOIN logistica.log_ot_picking ot ON ot.id = g.ot_id
+        LEFT JOIN LATERAL (
+          SELECT json_agg(
+                   json_build_object('estado', e.estado, 'fecha_hora', e.fecha_hora)
+                   ORDER BY e.fecha_hora ASC
+                 ) AS eventos
+          FROM logistica.log_evento_tracking e
+          WHERE e.guia_id = g.id
+        ) ev ON true
+        LEFT JOIN LATERAL (
+          SELECT json_agg(
+                   json_build_object(
+                     'id', i.id,
+                     'id_caso_postventa', i.id_caso_postventa,
+                     'resuelta', i.resuelta
+                   )
+                 ) AS incidencias
+          FROM logistica.log_incidencia i
+          WHERE i.guia_id = g.id
+        ) inc ON true
+        ORDER BY g.fecha_emision DESC
+      `),
+      prisma.$queryRaw<any[]>(Prisma.sql`
+        SELECT ot.id,
+               ot.estado::text AS estado,
+               ot.fecha_creacion,
+               COALESCE(det.detalles, '[]'::json) AS detalles
+        FROM logistica.log_ot_picking ot
+        LEFT JOIN LATERAL (
+          SELECT json_agg(
+                   json_build_object(
+                     'cant_solicitada', d.cant_solicitada,
+                     'cant_recolectada', d.cant_recolectada
+                   )
+                 ) AS detalles
+          FROM logistica.log_ot_picking_detalle d
+          WHERE d.ot_id = ot.id
+        ) det ON true
+      `),
+      prisma.$queryRaw<any[]>(Prisma.sql`
+        SELECT rec.id,
+               rec.fecha_recepcion,
+               rec.estado,
+               COALESCE(det.detalles, '[]'::json) AS detalles
+        FROM logistica.log_recepcion rec
+        LEFT JOIN LATERAL (
+          SELECT json_agg(
+                   json_build_object(
+                     'cantidad_esperada', d.cantidad_esperada,
+                     'cantidad_recibida', d.cantidad_recibida,
+                     'cantidad_danada', d.cantidad_danada,
+                     'motivo_dano', d.motivo_dano
+                   )
+                 ) AS detalles
+          FROM logistica.log_recepcion_detalle d
+          WHERE d.recepcion_id = rec.id
+        ) det ON true
+      `),
+    ])
+      .then(([guias, ots, recepciones]) => {
+        const res = { fuente: 'postgresql' as const, guias, ots, recepciones };
+        this.cacheDatosKpis = res;
+        this.cacheDatosKpisExpira = Date.now() + 30 * 1000;
+        return res;
+      })
+      .finally(() => {
+        this.enVueloKpis = null;
+      });
+
+    this.enVueloKpis = promesa;
+    return promesa;
   }
 }

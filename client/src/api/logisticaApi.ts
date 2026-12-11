@@ -89,6 +89,18 @@ const memoriaCache = new Map<string, CacheEntry<any>>();
 const peticionesEnVuelo = new Map<string, Promise<any>>();
 
 /**
+ * Lee una entrada de caché de forma síncrona (sin esperar red) para inicializar vistas
+ * instantáneamente al cambiar de pestaña sin parpadeo de carga.
+ */
+export function leerCacheSync<T>(key: string): T | null {
+  const entry = memoriaCache.get(key);
+  if (entry && entry.expira > Date.now()) {
+    return entry.data as T;
+  }
+  return null;
+}
+
+/**
  * Invalida entradas de la caché por prefijo o completamente si no se especifica.
  */
 export function invalidarCache(prefijo?: string): void {
@@ -189,7 +201,7 @@ export async function fetchPedidosPendientes(forceRefresh = false): Promise<OTPi
   return conCache(
     'pedidos_pendientes',
     () => solicitar<OTPicking[]>(url, { mensajeError: 'Error al obtener órdenes de trabajo pendientes' }),
-    15 * 1000,
+    30 * 1000,
     forceRefresh
   );
 }
@@ -291,7 +303,7 @@ export async function fetchTracking(
   return conCache(
     key,
     () => solicitar<GuiaDespacho[]>(url, { mensajeError: 'Error al consultar tracking' }),
-    15 * 1000, // 15 segundos de caché para tracking
+    30 * 1000,
     forceRefresh
   );
 }
@@ -320,7 +332,7 @@ export async function fetchComprasPendientes(forceRefresh = false): Promise<Orde
   return conCache(
     'compras_pendientes',
     () => solicitar<OrdenCompra[]>(`${API_BASE}/compras-pendientes`, { mensajeError: 'Error al obtener órdenes de compra pendientes' }),
-    20 * 1000,
+    30 * 1000,
     forceRefresh
   );
 }
@@ -378,9 +390,41 @@ export async function fetchHistorialRecepciones(forceRefresh = false): Promise<R
   return conCache(
     'historial_recepciones',
     () => solicitar<RecepcionRegistro[]>(`${API_BASE}/recepciones`, { mensajeError: 'Error al consultar historial de recepciones' }),
-    20 * 1000,
+    30 * 1000,
     forceRefresh
   );
+}
+
+/**
+ * Precarga silenciosa en segundo plano de las pestañas permitidas del usuario.
+ * Evita pantallas vacías o esperas la primera vez que el usuario cambia de vista.
+ */
+export function precargarDatosModulo(pestanasPermitidas: string[], pestanaActual: string): void {
+  const tareas: Array<() => Promise<unknown>> = [];
+
+  if (pestanasPermitidas.includes('emision') && pestanaActual !== 'emision') {
+    tareas.push(() => fetchPedidosPendientes(false), () => fetchTransportistas(false));
+  }
+  if (pestanasPermitidas.includes('tracking') && pestanaActual !== 'tracking') {
+    tareas.push(() => fetchTracking({}, false), () => fetchTransportistas(false));
+  }
+  if (pestanasPermitidas.includes('recepcion') && pestanaActual !== 'recepcion') {
+    tareas.push(
+      () => fetchComprasPendientes(false),
+      () => fetchHistorialRecepciones(false),
+      () => fetchReceptores(false),
+      () => fetchBodegas(false)
+    );
+  }
+  if (pestanasPermitidas.includes('analitica') && pestanaActual !== 'analitica') {
+    tareas.push(() => fetchKpis({ incluir_historicas: true }, false), () => fetchTransportistas(false));
+  }
+
+  for (const ejecutar of tareas) {
+    ejecutar().catch(() => {
+      // Precarga silenciosa: errores reales se mostrarán si el usuario abre la pestaña
+    });
+  }
 }
 
 /** KPIs operativos y gerenciales del módulo (solo Coordinador General) */

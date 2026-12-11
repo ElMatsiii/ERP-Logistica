@@ -83,12 +83,35 @@ export interface OTPicking {
   };
 }
 
+export interface CoberturaServicio {
+  id: number;
+  servicio_id: number;
+  comuna_id: number;
+  vigente: boolean;
+  vigencia_desde?: string;
+  vigencia_hasta?: string;
+}
+
+export interface TarifaServicio {
+  id: number;
+  servicio_id: number;
+  comuna_id: number;
+  peso_desde_kg: number;
+  peso_hasta_kg: number;
+  precio_base: number;
+  precio_kg_adicional: number;
+  vigencia_desde?: string;
+  vigencia_hasta?: string;
+}
+
 export interface Servicio {
   id: number;
   transportista_id: number;
   nombre: string;
   dias_transito_comprometidos: number;
   activo: boolean;
+  coberturas?: CoberturaServicio[];
+  tarifas?: TarifaServicio[];
 }
 
 export interface Transportista {
