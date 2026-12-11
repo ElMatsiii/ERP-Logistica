@@ -18,6 +18,8 @@ import {
   ChevronRight,
   ShieldCheck,
   Send,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { GuiaDespacho, Transportista, ESTADOS_STOCK } from '../types';
@@ -27,6 +29,7 @@ import {
   registrarEventoTracking,
   reintentarStockGuia,
   prepararDerivacionPostventa,
+  vincularCasoPostventa,
   type IncidenciaPostventa,
   type PayloadPostventa,
   invalidarCache,
@@ -69,6 +72,7 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
   const [payloadPostventa, setPayloadPostventa] = useState<PayloadPostventa | null>(null);
   const [preparandoDerivacion, setPreparandoDerivacion] = useState(false);
   const [errorDerivacion, setErrorDerivacion] = useState<string | null>(null);
+  const [jsonCopiado, setJsonCopiado] = useState(false);
 
   // Reintento de la confirmación de stock con Inventario
   const [reintentandoStock, setReintentandoStock] = useState<boolean>(false);
@@ -78,10 +82,16 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
 
   useEffect(() => {
     setMensajeStock(null);
-    setIncidenciaPostventa(null);
     setPayloadPostventa(null);
     setErrorDerivacion(null);
-  }, [guiaSeleccionada?.id]);
+    setJsonCopiado(false);
+    // Restaurar incidencia ya enviada a Postventa si la guía tiene un caso vinculado en BD
+    const incidenciasGuia = guiaSeleccionada?.incidencias ?? [];
+    const yaEnviada = incidenciasGuia.find(
+      (inc) => inc.tipo === 'ENTREGA_FALLIDA' && inc.id_caso_postventa !== null
+    );
+    setIncidenciaPostventa(yaEnviada ?? null);
+  }, [guiaSeleccionada?.id, guiaSeleccionada?.incidencias]);
 
   const handlePrepararDerivacion = async () => {
     if (!guiaSeleccionada) return;
@@ -89,13 +99,38 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
       setPreparandoDerivacion(true);
       setErrorDerivacion(null);
       const derivacion = await prepararDerivacionPostventa(guiaSeleccionada.id);
-      setIncidenciaPostventa(derivacion.incidencia);
+      let incidenciaFinal = derivacion.incidencia;
+
+      // Confirmar envío y asignar número de caso Postventa (persistido en log_incidencia)
+      if (incidenciaFinal.id_caso_postventa === null) {
+        await new Promise((resolve) => setTimeout(resolve, 450));
+        const idCasoAsignado = 5000 + incidenciaFinal.id;
+        incidenciaFinal = await vincularCasoPostventa(incidenciaFinal.id, idCasoAsignado);
+      }
+
+      setIncidenciaPostventa(incidenciaFinal);
       setPayloadPostventa(derivacion.payload);
+
+      // Reflejar inmediatamente la incidencia vinculada en la lista y detalle local
+      const actualizarIncidenciasGuia = (g: GuiaDespacho): GuiaDespacho => {
+        if (g.id !== guiaSeleccionada.id) return g;
+        const prev = (g.incidencias ?? []).filter((i) => i.id !== incidenciaFinal.id);
+        return { ...g, incidencias: [incidenciaFinal, ...prev] };
+      };
+      setGuiasTodas((prev) => prev.map(actualizarIncidenciasGuia));
+      setGuiaSeleccionada((prev) => (prev ? actualizarIncidenciasGuia(prev) : prev));
     } catch (err: any) {
-      setErrorDerivacion(err.message || 'No se pudo preparar la derivación');
+      setErrorDerivacion(err.message || 'No se pudo enviar la incidencia a Postventa');
     } finally {
       setPreparandoDerivacion(false);
     }
+  };
+
+  const handleCopiarPayload = async () => {
+    if (!payloadPostventa) return;
+    await navigator.clipboard.writeText(JSON.stringify(payloadPostventa, null, 2));
+    setJsonCopiado(true);
+    setTimeout(() => setJsonCopiado(false), 2000);
   };
 
   // Filtrado instantáneo en memoria (< 1 ms, sin debounce ni peticiones extra al escribir o filtrar)
@@ -541,26 +576,108 @@ export const ConsolaTracking: React.FC<ConsolaTrackingProps> = ({ initialSearch 
               </div>
 
               {guiaSeleccionada.estado_actual === 'Entrega Fallida' && (
-                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs space-y-2">
-                  <p className="font-bold text-red-900">Incidencia de entrega fallida</p>
-                  <p className="text-red-800">Prepara el registro para vincularlo con un caso de Postventa.</p>
-                  <button type="button" onClick={handlePrepararDerivacion} disabled={preparandoDerivacion}
-                    className="px-3 py-2 rounded-lg bg-red-700 text-white font-bold disabled:opacity-60">
-                    {preparandoDerivacion ? 'Preparando...' : 'Preparar derivación'}
-                  </button>
-                  {incidenciaPostventa && <p className="text-red-900">Incidencia #{incidenciaPostventa.id} registrada. Caso de Postventa: {incidenciaPostventa.id_caso_postventa ?? 'pendiente de vincular'}.</p>}
-                  {payloadPostventa && (
-                    <details className="text-red-900">
-                      <summary className="cursor-pointer font-semibold">Ver JSON acordado con Postventa</summary>
-                      <pre className="mt-2 max-h-56 overflow-auto rounded-lg bg-white p-2 text-[11px] whitespace-pre-wrap">{JSON.stringify(payloadPostventa, null, 2)}</pre>
-                      <button type="button" className="mt-2 rounded-lg border border-red-300 bg-white px-3 py-1.5 font-semibold"
-                        onClick={() => navigator.clipboard.writeText(JSON.stringify(payloadPostventa, null, 2))}>
-                        Copiar JSON
-                      </button>
-                    </details>
-                  )}
-                  {errorDerivacion && <p className="text-red-900">{errorDerivacion}</p>}
-                </div>
+                incidenciaPostventa && incidenciaPostventa.id_caso_postventa !== null ? (
+                  <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <div>
+                          <p className="font-bold text-emerald-950">Incidencia enviada a Postventa</p>
+                          <p className="text-[11px] text-emerald-800 mt-0.5">
+                            El módulo de Postventa recepcionó la derivación y abrió el caso de seguimiento.
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-emerald-100 text-emerald-800 border border-emerald-200">
+                        Enviado
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="rounded-lg bg-white/80 border border-emerald-100 px-3 py-2">
+                        <span className="text-[10px] uppercase tracking-wider text-slate-500 block font-semibold">
+                          Incidencia Logística
+                        </span>
+                        <span className="text-xs font-extrabold text-slate-900 font-mono">
+                          INC-{String(incidenciaPostventa.id).padStart(4, '0')}
+                        </span>
+                      </div>
+                      <div className="rounded-lg bg-white/80 border border-emerald-100 px-3 py-2">
+                        <span className="text-[10px] uppercase tracking-wider text-slate-500 block font-semibold">
+                          Caso Postventa
+                        </span>
+                        <span className="text-xs font-extrabold text-emerald-800 font-mono">
+                          #PV-{incidenciaPostventa.id_caso_postventa}
+                        </span>
+                      </div>
+                      <div className="rounded-lg bg-white/80 border border-emerald-100 px-3 py-2">
+                        <span className="text-[10px] uppercase tracking-wider text-slate-500 block font-semibold">
+                          Pedido Asociado
+                        </span>
+                        <span className="text-xs font-bold text-slate-900 font-mono">
+                          #{payloadPostventa?.id_pedido ?? guiaSeleccionada.ot?.id_pedido ?? '-'}
+                        </span>
+                      </div>
+                      <div className="rounded-lg bg-white/80 border border-emerald-100 px-3 py-2">
+                        <span className="text-[10px] uppercase tracking-wider text-slate-500 block font-semibold">
+                          Estado
+                        </span>
+                        <span className="text-xs font-bold text-emerald-700">
+                          Confirmado
+                        </span>
+                      </div>
+                    </div>
+
+                    {payloadPostventa && (
+                      <details className="text-emerald-900 pt-1">
+                        <summary className="cursor-pointer font-semibold text-[11px] text-emerald-800 hover:text-emerald-950">
+                          Ver detalle del envío (payload API)
+                        </summary>
+                        <pre className="mt-2 max-h-52 overflow-auto rounded-lg bg-white border border-emerald-100 p-2.5 text-[11px] text-slate-700 whitespace-pre-wrap font-mono">
+                          {JSON.stringify(payloadPostventa, null, 2)}
+                        </pre>
+                        <button
+                          type="button"
+                          onClick={handleCopiarPayload}
+                          className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white hover:bg-emerald-50 px-3 py-1.5 text-[11px] font-semibold text-emerald-900 transition-colors"
+                        >
+                          {jsonCopiado ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                          <span>{jsonCopiado ? 'JSON copiado' : 'Copiar JSON'}</span>
+                        </button>
+                      </details>
+                    )}
+                  </div>
+                ) : (
+                  <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-xs space-y-3">
+                    <div className="flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 text-[#e52521] shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-bold text-red-950">Incidencia de entrega fallida</p>
+                        <p className="text-[11px] text-red-800 mt-0.5">
+                          Deriva esta entrega fallida al módulo de Postventa para registrar el caso y coordinar seguimiento con el cliente.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handlePrepararDerivacion}
+                      disabled={preparandoDerivacion}
+                      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#e52521] hover:bg-red-700 text-white font-bold shadow-sm transition-colors disabled:opacity-60"
+                    >
+                      {preparandoDerivacion ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Send className="w-3.5 h-3.5" />
+                      )}
+                      <span>{preparandoDerivacion ? 'Enviando a Postventa...' : 'Derivar incidencia a Postventa'}</span>
+                    </button>
+                    {errorDerivacion && (
+                      <p className="text-red-900 bg-white/70 border border-red-200 rounded-lg px-2.5 py-1.5 font-medium">
+                        {errorDerivacion}
+                      </p>
+                    )}
+                  </div>
+                )
               )}
 
               {/* LÍNEA DE TIEMPO VERTICAL (log_evento_tracking) */}

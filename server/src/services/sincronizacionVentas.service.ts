@@ -307,7 +307,11 @@ export class SincronizacionVentasService {
         pedido.direccion_entrega?.referencia?.trim() || pedido.observaciones?.trim() || null;
 
       const fechaCreacion =
-        pedido.pagado_en && esIsoValido(pedido.pagado_en) ? new Date(pedido.pagado_en) : new Date();
+        pedido.pagado_en && esIsoValido(pedido.pagado_en)
+          ? new Date(pedido.pagado_en)
+          : pedido.fecha_pedido && esIsoValido(pedido.fecha_pedido)
+            ? new Date(pedido.fecha_pedido)
+            : new Date();
 
       const datosOt: CrearOtDesdePedidoVentasData = {
         ot_id: `OT-V-${pedido.id_pedido}`,
