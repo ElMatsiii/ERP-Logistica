@@ -149,6 +149,16 @@ export interface EventoTracking {
   observacion: string;
 }
 
+export interface IncidenciaGuia {
+  id: number;
+  guia_id: string;
+  tipo: string;
+  descripcion: string;
+  evento_tracking_id: number | null;
+  id_caso_postventa: number | null;
+  fecha_registro?: string;
+}
+
 export interface GuiaDespacho {
   id: string;
   ot_id: string;
@@ -168,6 +178,7 @@ export interface GuiaDespacho {
   direccion?: Direccion;
   bultos?: Bulto[];
   eventos?: EventoTracking[];
+  incidencias?: IncidenciaGuia[];
 }
 
 /** Respuesta de Inventario al egreso de stock de una guía */

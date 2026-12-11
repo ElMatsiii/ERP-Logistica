@@ -764,7 +764,8 @@ export class LogisticaRepository {
                  ) ELSE NULL END
                ) ELSE NULL END AS direccion,
                COALESCE(bul.bultos, '[]'::json) AS bultos,
-               COALESCE(ev.eventos, '[]'::json) AS eventos
+               COALESCE(ev.eventos, '[]'::json) AS eventos,
+               COALESCE(inc.incidencias, '[]'::json) AS incidencias
         FROM logistica.log_guia_despacho g
         LEFT JOIN logistica.log_ot_picking ot ON ot.id = g.ot_id
         LEFT JOIN logistica.log_transportista t ON t.id = g.transportista_id
@@ -817,6 +818,21 @@ export class LogisticaRepository {
           FROM logistica.log_evento_tracking e
           WHERE e.guia_id = g.id
         ) ev ON true
+        LEFT JOIN LATERAL (
+          SELECT json_agg(
+                   json_build_object(
+                     'id', i.id,
+                     'guia_id', i.guia_id,
+                     'tipo', i.tipo,
+                     'descripcion', i.descripcion,
+                     'evento_tracking_id', i.evento_tracking_id,
+                     'id_caso_postventa', i.id_caso_postventa,
+                     'fecha_registro', i.fecha_registro
+                   ) ORDER BY i.id DESC
+                 ) AS incidencias
+          FROM logistica.log_incidencia i
+          WHERE i.guia_id = g.id
+        ) inc ON true
         ORDER BY g.fecha_emision DESC
       `)
       .then((filas) => {

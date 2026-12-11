@@ -184,10 +184,30 @@ export interface PayloadPostventa {
 }
 
 export async function prepararDerivacionPostventa(guiaId: string): Promise<{ incidencia: IncidenciaPostventa; payload: PayloadPostventa }> {
-  return solicitar(`${API_BASE}/tracking/${encodeURIComponent(guiaId)}/derivar-postventa`, {
-    method: 'POST',
-    mensajeError: 'No se pudo preparar la derivación',
-  });
+  const res = await solicitar<{ incidencia: IncidenciaPostventa; payload: PayloadPostventa }>(
+    `${API_BASE}/tracking/${encodeURIComponent(guiaId)}/derivar-postventa`,
+    {
+      method: 'POST',
+      mensajeError: 'No se pudo derivar la incidencia a Postventa',
+    }
+  );
+  invalidarCache('tracking');
+  invalidarCache('kpis_');
+  return res;
+}
+
+export async function vincularCasoPostventa(incidenciaId: number, idCasoPostventa: number): Promise<IncidenciaPostventa> {
+  const res = await solicitar<IncidenciaPostventa>(
+    `${API_BASE}/incidencias/${encodeURIComponent(String(incidenciaId))}/caso-postventa`,
+    {
+      method: 'POST',
+      body: { id_caso_postventa: idCasoPostventa },
+      mensajeError: 'No se pudo confirmar la recepción del caso en Postventa',
+    }
+  );
+  invalidarCache('tracking');
+  invalidarCache('kpis_');
+  return res;
 }
 
 /* =========================================================================
