@@ -383,7 +383,7 @@ export const RecepcionMuelle: React.FC = () => {
       {errorCarga && (
         <div className="mb-6 p-4 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-sm flex items-center space-x-2">
           <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0" />
-          <span>{errorCarga} Mostrando datos respaldados en fallbackData local.</span>
+          <span>{errorCarga}</span>
         </div>
       )}
 
